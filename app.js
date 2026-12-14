@@ -27,6 +27,8 @@ const dayLabel = (iso) => cap(new Date(iso + "T12:00").toLocaleDateString("it-IT
 
 async function api(path, body) {
   if (!body && window.SUPA) { const d = path === "/api/news" ? await SUPA.news() : await SUPA.data(path); if (d) return d; } // con l'accesso fatto i dati arrivano da Supabase
+  // Online (senza il server locale) i dati vengono solo da Supabase: senza accesso si mostra il pulsante Accedi.
+  if (!["localhost", "127.0.0.1"].includes(location.hostname)) throw new Error("LOGIN");
   const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Errore sconosciuto");
@@ -304,6 +306,7 @@ async function loadAll() {
     state.selfKey = (SUPA.self && SUPA.self.key) || "";
     render();
   } catch (e) {
+    if (e.message === "LOGIN") { $("view").innerHTML = '<div class="err login"><button class="btn" id="login-go">Accedi con Google</button></div>'; return; }
     $("view").innerHTML = `<div class="err"><b>Non riesco a leggere il calendario.</b><br>${esc(e.message)}<div class="actions"><button class="btn" id="retry">Riprova</button></div></div>`;
   }
 }
@@ -320,6 +323,7 @@ document.addEventListener("click", async (ev) => {
   const t = ev.target.closest("button");
   if (!t) return;
   if (t.id === "retry") return loadAll();
+  if (t.id === "login-go") return SUPA.login();
   if (t.id === "prev" || t.id === "next") {
     const d = t.id === "next" ? 1 : -1;
     if (isMobile()) state.dayOff += daysShown() * d; else state.offset += d;

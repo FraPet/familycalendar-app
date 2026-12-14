@@ -331,3 +331,5 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
   .fan, .fan.fl { position: static; width: auto; padding: 4px; border: 0; border-top: 1px solid var(--line); }
   .calwrap { overflow-x: hidden; }
 }
+
+.err.login { text-align: center; padding: 48px 16px; }
