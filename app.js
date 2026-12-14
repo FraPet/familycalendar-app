@@ -311,7 +311,7 @@ function gridWeek(w, cov) {
   const kids = [...new Set(w.days.flatMap((d) => top(d).map((o) => o.childId)))];
   // la colonna a sinistra si adatta al nome piu' lungo (almeno 48px): il nome sta su una riga, senza spazio vuoto
   const kidName = (id) => { const m = FAM.who({ type: "member", id }, false, true).match(/>([^<]*)</); return m ? m[1] : ""; };
-  const gw = cov && kids.length ? Math.min(96, Math.max(48, Math.round(Math.max(...kids.map((k) => kidName(k).length)) * 8.2) + 18)) : 48;
+  const gw = cov && kids.length ? Math.min(96, Math.max(48, Math.round(Math.max(...kids.map((k) => kidName(k).length)) * 8.6) + 30)) : 48;
   const covRow = cov && kids.length ? kids.map((kid, ki) => `<div class="gcorner cov-l cov-kid${ki === kids.length - 1 ? " last" : ""}" title="${esc(CT().title)}">${FAM.who({ type: "member", id: kid }, false, true)}</div>${w.days.map((day) => `<div class="gcov${ki === kids.length - 1 ? " last" : ""}">${top(day).filter((o) => o.childId === kid).map((o) => covChip(o, " nokid")).join("")}</div>`).join("")}`).join("") : "";
   const gutter = `<div class="gut" style="height:${(22 - 7) * H}px">${hours.map((h) => `<span style="top:${(h - 7) * H}px">${h}:00</span>`).join("")}</div>`;
   const cols = w.days.map((day) => {
@@ -347,7 +347,7 @@ function gridWeek(w, cov) {
     const bands = av.work.map((b) => band(b, "wk")).join("") + av.away.map((b) => band(b, "aw")).join("");
     return `<div class="gcol${day.today ? " today" : ""}" style="height:${(22 - 7) * H}px">${bands}${evs}${pins}${now}</div>`;
   }).join("");
-  return `<div class="calwrap"><div class="cal${n === 7 ? " n7" : ""}${n === 1 ? " n1" : ""}" style="--h:${H}px;grid-template-columns:${gw}px repeat(${n},minmax(0,1fr));${n === 7 ? "min-width:780px" : ""}"><div class="gcorner"></div>${heads}<div class="gcorner allday-l" title="Tutto il giorno">24h</div>${alls}${covRow}${gutter}${cols}</div></div>`;
+  return `<div class="calwrap"><div class="cal${n === 7 ? " n7" : ""}${n === 1 ? " n1" : ""}" style="--h:${H}px;grid-template-columns:${gw}px repeat(${n},minmax(0,1fr));${n === 7 ? "min-width:780px" : ""}"><div class="gcorner"></div>${heads}${runs.length ? `<div class="gcorner allday-l" title="Tutto il giorno">24h</div>${alls}` : `<div class="gsep"></div>`}${covRow}${gutter}${cols}</div></div>`;
 }
 
 /** Fa scorrere la linea dell'ora corrente: la riposiziona ogni 30 secondi. */
