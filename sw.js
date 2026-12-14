@@ -1,5 +1,5 @@
 // Salva la pagina per aprirla anche offline; i dati (/api e Supabase) si chiedono sempre alla rete.
-const CACHE = "agenda-v91";
+const CACHE = "agenda-v92";
 // Percorsi relativi alla cartella dell'app: funziona sia su localhost sia in una sottocartella (GitHub Pages).
 const BASE = self.registration.scope;
 // Libreria Supabase a versione fissa (la stessa di index.html): senza di lei, offline la pagina resta senza dati e senza menu.

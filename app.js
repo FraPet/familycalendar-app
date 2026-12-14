@@ -296,7 +296,7 @@ function gridWeek(w, cov) {
     // il filo sta all'ora vera; i chip troppo vicini scendono sotto il precedente, cosi' restano leggibili
     let below = -Infinity;
     const pins = cov && covMode() === "time" ? (cov[day.date] || []).filter(covInRange).map((o) => {
-      const y = ((covMin(o) - R0) / 60) * H, chipTop = Math.max(-12, below - y);
+      const y = ((covMin(o) - R0) / 60) * H, chipTop = Math.max(0, below - y); // il turno parte dalla linea dell’ora, come un evento
       below = y + chipTop + 24;
       return `<div class="covpin s-${o.status}" style="top:${y}px">${covChip(o, " pin").replace('class="cov ', `style="top:${chipTop}px" class="cov `)}</div>`;
     }).join("") : "";
