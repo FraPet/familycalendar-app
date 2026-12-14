@@ -270,7 +270,11 @@ function wireSwipe(host) {
       if (x0 === null) return;
       const go = lock === "x" && Math.abs(dx) > el.offsetWidth * 0.3;
       x0 = null; card.style.transition = "transform .18s ease";
-      if (go) { card.style.transform = `translateX(${dx > 0 ? "110%" : "-110%"})`; setTimeout(() => markNews(key, true), 180); }
+      if (go) { // esce di lato, poi le schede sotto salgono; vale a destra e a sinistra
+        card.style.transition = "transform .22s ease, opacity .22s ease"; card.style.transform = `translateX(${dx > 0 ? "110%" : "-110%"})`; card.style.opacity = "0";
+        setTimeout(() => { el.style.height = el.offsetHeight + "px"; el.style.transition = "height .2s ease, margin .2s ease"; void el.offsetHeight; el.style.height = "0"; el.style.marginBottom = "0"; }, 200);
+        setTimeout(() => markNews(key, true), 420);
+      }
       else { card.style.transform = ""; el.classList.remove("armed"); setTimeout(() => el.classList.remove("drag"), 180); }
     };
     el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
@@ -284,7 +288,7 @@ function renderNews() {
   const done = seen.length ? `<details class="gone readfold"${state.readOpen ? " open" : ""} id="read-fold"><summary>${CHECK}<span>Lette</span><em>${seen.length}</em></summary>${seen.map((n) =>
     `<div class="gone-row"><span><b>${esc(n.title)}</b><small>${esc(n.when)}</small></span><button class="cfm" data-unread="${esc(newsKey(n))}" title="Riporta tra le novità" aria-label="Riporta tra le novità">${RESTORE}</button></div>`).join("")}</details>` : "";
   $("view").innerHTML = (fresh.length
-    ? fresh.map((n) => `<div class="swipe" data-key="${esc(newsKey(n))}"><div class="swipe-bg">${CHECK}</div>${newsCard(n, T)}</div>`).join("")
+    ? fresh.map((n) => `<div class="swipe" data-key="${esc(newsKey(n))}"><div class="swipe-bg">${CHECK}${CHECK}</div>${newsCard(n, T)}</div>`).join("")
     : `<div class="empty"><b>Nessuna novità</b>${seen.length ? "Hai letto tutto." : "Gli eventi aggiunti, spostati o cancellati dopo il settimanale compaiono qui."}</div>`) + done;
   wireSwipe($("view"));
   $("view").querySelectorAll("[data-read]").forEach((b) => b.addEventListener("click", () => markNews(b.dataset.read, true)));

@@ -1,5 +1,5 @@
 // Salva la pagina per aprirla anche offline; i dati (/api) si chiedono sempre alla rete.
-const CACHE = "agenda-v50";
+const CACHE = "agenda-v52";
 // Percorsi relativi alla cartella dell'app: funziona sia su localhost sia in una sottocartella (GitHub Pages).
 const BASE = self.registration.scope;
 const SHELL = ["", "index.html", "styles.css", "app.js", "supa.js", "menu.js", "manifest.webmanifest", "icon.svg"].map((p) => BASE + p);

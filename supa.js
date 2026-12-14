@@ -6,7 +6,19 @@ const TZ = "Europe/Rome";
 const CRIT_HOURS = [9, 16];
 const OWNER = { Francesco: "francesco", Alice: "alice" };
 
-const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
+/* "JWT expired": dal telefono l'app resta in background e il token scade senza rinnovarsi. Alla prima risposta 401 si rinnova la sessione e si riprova una volta. */
+async function fetchRenewing(url, opts = {}) {
+  const r = await fetch(url, opts);
+  if (r.status !== 401 || !/JWT expired/i.test(await r.clone().text().catch(() => ""))) return r;
+  const { data } = await sb.auth.refreshSession();
+  if (!data?.session) return r;
+  const h = new Headers(opts.headers || {});
+  h.set("Authorization", "Bearer " + data.session.access_token);
+  return fetch(url, { ...opts, headers: h });
+}
+const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, { global: { fetch: fetchRenewing }, auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+// Quando l'app torna in primo piano, rinnova subito se il token e' scaduto.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { sb.auth.startAutoRefresh(); sb.auth.getSession(); } });
 const SUPA = { session: null, people: null };
 SUPA.ready = sb.auth.getSession().then(({ data }) => { SUPA.session = data.session; });
 sb.auth.onAuthStateChange((ev, s) => {
