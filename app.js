@@ -102,6 +102,8 @@ const clashRow = (list) => `<div class="chips">${CLASH_ICON}${list.map(chip).joi
  *  Le coppie segnate come gestite (w.resolved, per chiave indipendente dalla copia) non contano: gli eventi hanno solo il segno neutro (_ok). */
 function markConflicts(w) {
   const out = [], ok = [], R = w.resolved || {};
+  // i segni si rifanno a ogni disegno: senza azzerarli note e fasce rosse si accumulerebbero (stessi oggetti di state.week)
+  for (const day of w.days) for (const e of day.events) { delete e._conf; delete e._ok; delete e._ov; delete e._note; }
   for (const day of w.days) {
     const timed = day.events.filter((e) => !e.allDay && !isProposal(e));
     for (const c of timed.filter((e) => e.owner === "casa")) {
@@ -202,7 +204,7 @@ function renderWeek() {
   const w = state.hideOwner.size ? { ...w0, days: w0.days.map((d) => ({ ...d, events: d.events.filter((e) => !state.hideOwner.has(e.owner)) })) } : w0, n = w.days.length;
   const first = new Date(w.first + "T12:00"), last = new Date(first.getTime() + (n - 1) * 864e5);
   $("title").textContent = atStart() ? (n === 7 ? "Questa settimana" : "Prossimi giorni") : first.toLocaleDateString("it-IT", { day: "numeric", month: "long" });
-  $("subtitle").textContent = `${first.getDate()}–${last.toLocaleDateString("it-IT", { day: "numeric", month: "long" })}`;
+  $("subtitle").textContent = `${first.getMonth() === last.getMonth() ? first.getDate() : first.toLocaleDateString("it-IT", { day: "numeric", month: "long" })}–${last.toLocaleDateString("it-IT", { day: "numeric", month: "long" })}`; // «28 dicembre–3 gennaio», non «28–3 gennaio»
   const mon = (d) => d.toLocaleDateString("it-IT", { month: "short" }).replace(".", "").toUpperCase();
   const shortR = first.getMonth() === last.getMonth() ? `${first.getDate()}–${last.getDate()} ${mon(last)}` : `${first.getDate()} ${mon(first)}–${last.getDate()} ${mon(last)}`;
   const lm = (d) => d.toLocaleDateString("it-IT", { month: "long" });
@@ -316,6 +318,7 @@ function scrollToNow() {
 }
 
 function showEvent(e, date) {
+  state.evKey = null;
   $("ev-body").innerHTML = `<div class="et">${esc(NAME[e.owner] || "")} · ${dayLabel(date)}</div><h2>${esc(e.title)}</h2><p class="meta">${esc(e.time)}${e.location ? " · " + esc(e.location) : ""}</p>`
     + (e._note ? `<p class="rnote-show">${CHECK_S}${esc(e._note)}</p>` : "")
     + (e.confirmed ? confirmedCtl(e.confirmed.eventId, e.owner, delCtl(e.id)) : isProposal(e) ? confirmCtl(e.id, delCtl(e.id)) : state.canConfirm && e.id ? `<div class="cfm-row">${delCtl(e.id)}</div>` : "");
@@ -326,34 +329,37 @@ function showEvent(e, date) {
 function showCoverage(key) {
   const o = state.covOcc && state.covOcc[key];
   if (!o) return;
+  state.evKey = key; // per ridisegnare il pannello dopo le modifiche in Famiglia
   const T = CT(), inp = state.covIn, slot = inp.slots.find((z) => z.id === o.slotId) || {};
   const car = o.vehicleId ? inp.vehicles.find((v) => v.id === o.vehicleId) : null;
   const say = (list) => [...new Set(list.map((r) => COVERAGE.describe(r, inp)))].map(esc).join(" · ");
   const tags = `<div class="chips">${slot.location ? `<span class="fm-tag">${esc(slot.location)}</span>` : ""}<span class="fm-tag" title="${esc(T.ui.travel)}">${FAM.icon("road")}<b>${esc(slot.travelMinutes)}'</b></span>${slot.needsCar ? `<span class="fm-tag ${o.vehicleId ? "car" : "bad"}" title="${esc(T.ui.car)}">${FAM.icon("car")}${car ? `<b>${esc(car.name)}</b>` : ""}</span>` : ""}</div>`;
-  const chain = o.checks.map((c) => `<div class="cov-ck ${c.forced && c.free ? "x" : c.free ? (c.tentative ? "t" : "f") : "b"}${whoK(c.who) === whoK(o.responsible) ? " on" : ""}">${FAM.who(c.who, true)}<i class="cov-dot"></i><small>${say(c.reasons)}</small></div>`).join("");
+  const chain = o.checks.map((c) => `<div class="cov-ck ${c.forced && c.free ? "x" : c.free ? (c.tentative ? "t" : "f") : "b"}${whoK(c.who) === whoK(o.responsible) ? " on" : ""}${c.override ? " chosen" : ""}" title="${c.override ? "Scelto per questo giorno" : ""}">${FAM.who(c.who, true)}<i class="cov-dot"></i><small>${say(c.reasons)}</small></div>`).join("");
   const notes = o.reasons.filter((r) => !r.who);
   let subs = "";
-  if (state.cov.canSub && Date.parse(o.to) > Date.now()) {
+  if (state.cov.canSub && o.date >= new Date().toLocaleDateString("sv-SE")) {
     const cand = COVERAGE.possibleSubstitutes(inp, o.slotId, o.date);
     const cur = (inp.overrides || []).find((x) => x.slotId === o.slotId && x.date === o.date);
     const curK = cur ? (cur.memberId ? "m:" + cur.memberId : "s:" + cur.supportId) : "";
-    subs = `<div class="cov-subs"><span class="fm-l">${esc(T.ui.substituteFor)}</span><div class="chips">${cand.map(({ who, occurrence: x }) => {
+    subs = `<div class="cov-subs"><span class="fm-l">Solo per questo giorno: chi copre</span><div class="chips">${cand.map(({ who, occurrence: x }) => {
       const st = whoK(x.responsible) === whoK(who) ? (x.status === "tentative" ? "t" : "f") : "b";
       return `<button class="cfm cov-sub ${st}" data-covsub="${esc(key + "|" + whoK(who))}" aria-pressed="${curK === whoK(who)}" title="${esc(say(x.reasons) || T.status[x.status])}">${FAM.who(who)}<i class="cov-dot"></i></button>`;
     }).join("")}${cur ? `<button class="cfm undo" data-covsub="${esc(key + "|")}" title="${esc(T.ui.remove)}" aria-label="${esc(T.ui.remove)}">${UNDO}</button>` : ""}</div></div>`;
   } else if (state.canConfirm && !state.cov.subsOnline) subs = `<div class="chips"><span class="fm-tag bad">${esc(T.ui.notOnline)}</span></div>`;
   // «Ci sono io»: solo un adulto, a nome proprio, se nessun altro l'ha gia' detto per quel giorno; annullabile con un tocco
   let force = "";
-  const me = state.cov.me, open = Date.parse(o.to) > Date.now();
+  const me = state.cov.me, open = o.date >= new Date().toLocaleDateString("sv-SE");
+  // Ora di uscita (orologio + «Esco alle») e nota: Invio = «Ci sono io»; se e' gia' attivo, Invio o la spunta salvano la modifica.
+  const fields = (f) => `<label class="cov-lv" title="${esc(T.ui.leavesAt)}">${PIN_IC}<small>${esc(T.ui.leavesAt)}</small><input type="time" class="cov-leave" step="300" value="${esc((f && f.leavesAt) || "")}" aria-label="${esc(T.ui.leavesAt)}" enterkeyhint="done"></label><input class="cov-note" maxlength="60" value="${esc((f && f.note) || "")}" placeholder="${esc(T.ui.note)}" aria-label="${esc(T.ui.note)}" enterkeyhint="done">`;
   if (state.cov.canForce && open && me && me !== o.childId) {
-    if (o.forced && o.forced.memberId === me) force = `<div class="cov-force"><button class="cfm undo" data-covforce="${esc(key + "|")}" title="${esc(T.ui.forceUndo)}" aria-label="${esc(T.ui.forceUndo)}">${UNDO}<small>${esc(T.ui.forceMe)}</small></button></div>`;
-    else if (!o.forced) force = `<div class="cov-force"><button class="cfm" data-covforce="${esc(key + "|on")}" title="${esc(T.ui.forceMe)}">${FLAG_B}<small>${esc(T.ui.forceMe)}</small></button><input type="time" class="cov-leave" step="300" aria-label="${esc(T.ui.leavesAt)}" title="${esc(T.ui.leavesAt)}"><input class="cov-note" maxlength="60" placeholder="${esc(T.ui.note)}" aria-label="${esc(T.ui.note)}"></div>`;
+    if (o.forced && o.forced.memberId === me) force = `<div class="cov-force mine"><button class="cfm undo" data-covforce="${esc(key + "|")}" title="${esc(T.ui.forceUndo)}" aria-label="${esc(T.ui.forceUndo)}">${UNDO}<small>${esc(T.ui.forceMe)}</small></button>${fields(o.forced)}<button class="cfm cov-save" data-covforce="${esc(key + "|on")}" title="Salva" aria-label="Salva" hidden>${CHECK}</button></div>`;
+    else if (!o.forced) force = `<div class="cov-force"><button class="cfm" data-covforce="${esc(key + "|on")}" title="${esc(T.ui.forceMe)}">${FLAG_B}<small>${esc(T.ui.forceMe)}</small></button>${fields(null)}</div>`;
   } else if (state.canConfirm && open && !state.cov.forceOnline) force = `<div class="chips"><span class="fm-tag bad">${esc(T.ui.forceNotOnline)}</span></div>`;
   const ftags = o.forced ? `<div class="chips"><span class="fm-tag forced">${FAM.who({ type: "member", id: o.forced.memberId })}${FLAG}</span>${o.forced.leavesAt ? `<span class="fm-tag" title="${esc(T.ui.leavesAt)}">${PIN_IC}<b>${esc(o.forced.leavesAt)}</b></span>` : ""}${o.forced.note ? `<span class="fm-tag">${esc(o.forced.note)}</span>` : ""}</div>` : "";
   $("ev-body").innerHTML = `<div class="et">${esc(T.title)} · ${dayLabel(o.date)}</div>
     <h2 class="cov-h">${FAM.slotIcon(o.kind)}<span>${esc(slot.label || T.kind[o.kind] || "")}</span><b>${esc(covTime(o))}</b></h2>
     <div class="cov-big s-${o.status}${covClash(o)}">${covLink(o, true)}<span class="cov-st">${esc(T.status[o.status])}</span></div>${ftags}${tags}
-    <div class="cov-chain">${chain}</div>${notes.length ? `<p class="meta">${say(notes)}</p>` : ""}${force}${subs}${state.cov.canSub ? `<button class="cfm cov-edit" data-covedit="${esc(o.slotId)}" title="Chi copre di solito, giorni e ora (tutta la routine)">${FAM.icon("edit") || ""}<small>Ogni giorno</small></button>` : ""}`;
+    <div class="cov-chain">${chain}</div>${notes.length ? `<p class="meta">${say(notes)}</p>` : ""}${force}${subs}${state.cov.canSub ? `<button class="cfm cov-edit" data-covedit="${esc(o.slotId)}" title="Cambia chi copre, i giorni e l'ora per tutti i giorni di questo turno">${FAM.icon("edit") || ""}<small>Modifica tutti i giorni</small></button>` : ""}`;
   if (!$("ev").open) openEv();
 }
 
@@ -369,7 +375,7 @@ function newsCard(n, T) {
 function markNews(key, read) {
   const r = readNews(); read ? r.add(key) : r.delete(key); saveRead(r);
   badges();
-  renderNews();
+  if (state.tab === "news") renderNews(); // lo scorrimento finisce dopo 420 ms: se intanto hai cambiato scheda non la ricopre
 }
 function wireSwipe(host) {
   host.querySelectorAll(".swipe").forEach((el) => {
@@ -469,6 +475,7 @@ function badges() {
 }
 
 function render() {
+  document.body.dataset.tab = state.tab; // da 1200px le pagine senza calendario stanno al centro (styles.css)
   if (state.tab !== "week") document.querySelector("main").classList.remove("wide");
   $("prev").hidden = $("next").hidden = state.tab !== "week";
   if (state.tab !== "week") { $("rail").innerHTML = ""; renderViewBar(); }
@@ -483,10 +490,12 @@ function render() {
 
 async function loadAll() {
   if (!state.week && state.tab !== "family") $("view").innerHTML = '<div class="skeleton"></div>'.repeat(5);
+  const seq = state.seq = (state.seq || 0) + 1, stale = () => seq !== state.seq; // tocchi rapidi su ‹ ›: vince l'ultima richiesta
   try {
     // Account senza famiglia (solo con la migrazione 0012 online): si parte dalla scheda guidata. Altrimenti come prima.
     if (window.FAM && !state.week && await FAM.isNew()) { state.tab = "family"; return FAM.open("wizard"); }
     const [week, alerts] = await Promise.all([fetchWeek(), atStart() ? api("/api/alerts") : []]);
+    if (stale()) return;
     state.week = week; state.alerts = alerts;
     render();
     // Novita' e proposte non devono cancellare la settimana gia' mostrata se falliscono.
@@ -499,8 +508,10 @@ async function loadAll() {
     // turni critici della famiglia (o dell'Anteprima): senza turni resta null e la riga «Copertura» non compare
     state.cov = window.FAM && window.COVERAGE ? await FAM.coverageInput().catch(() => null) : null;
     if (window.FAM) FAM.setCommon(await FAM.commonName()); // nome del calendario comune scelto dagli adulti
+    if (stale()) return;
     render();
   } catch (e) {
+    if (stale()) return;
     const expired = window.SUPA && (SUPA.expired || /JWT expired|refresh token/i.test(e.message));
     if (e.message === "LOGIN" || expired) {
       $("view").innerHTML = `<div class="err login">${expired ? "<b>Sessione scaduta: accedi di nuovo.</b>" : ""}<button class="btn" id="login-go">Accedi con Google</button></div>`; return;
@@ -530,6 +541,7 @@ document.addEventListener("click", async (ev) => {
     state.week = null; return loadAll();
   }
   if (t.id === "today") { state.dayOff = 0; state.offset = 0; state.week = null; return loadAll(); }
+  if (t.dataset.tab && t.dataset.tab !== state.tab && $("ev").open) $("ev").close(); // il pannello a destra non resta su un'altra scheda
   if (t.dataset.tab === "family") return window.FAM && FAM.open("all");
   if (t.dataset.tab) { state.tab = t.dataset.tab; if (state.tab === "week" && !state.week) return loadAll(); return render(); }
   if (t.classList.contains("dayhead")) {
@@ -549,8 +561,11 @@ document.addEventListener("click", async (ev) => {
   if (t.id === "ev-close") return $("ev").close();
   if (t.dataset.cov && t.dataset.cov.startsWith("r:")) {
     const [rk, day] = t.dataset.cov.slice(2).split("|");
+    if (state.making) return; // doppio tocco: il turno si crea una volta sola
+    state.making = true; t.disabled = true;
     return FAM.materialise(rk).then(async (id) => { state.cov = await FAM.coverageInput(); render(); showCoverage(id + "|" + day); })
-      .catch((e) => { $("ev-body").innerHTML = `<p class="form-error" role="alert">${esc(e.message)}</p>`; openEv(); });
+      .catch((e) => { t.disabled = false; state.evKey = null; $("ev-body").innerHTML = `<p class="form-error" role="alert">${esc(e.message)}</p>`; openEv(); })
+      .finally(() => { state.making = false; });
   }
   if (t.dataset.cov) return showCoverage(t.dataset.cov);
   if (t.dataset.covedit) return FAM.editSlot(t.dataset.covedit);
@@ -565,19 +580,22 @@ document.addEventListener("click", async (ev) => {
       render();
       showCoverage(slotId + "|" + date);
     } catch (e) {
+      if (box.isConnected) box.querySelectorAll("button, input").forEach((b) => { b.disabled = false; }); // si puo' riprovare
       $("ev-body").insertAdjacentHTML("beforeend", `<p class="form-error" role="alert">${esc(e.message)}</p>`);
     }
     return;
   }
   if (t.dataset.covsub !== undefined) {
     const [slotId, date, k] = t.dataset.covsub.split("|");
-    t.closest(".cov-subs, .chips").querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    const row = t.closest(".cov-subs, .chips");
+    row.querySelectorAll("button").forEach((b) => { b.disabled = true; });
     try {
       await FAM.substitute(slotId, date, k ? COVERAGE.whoFromKey(k) : null);
       state.cov = await FAM.coverageInput();
       render();
       showCoverage(slotId + "|" + date);
     } catch (e) {
+      if (row.isConnected) row.querySelectorAll("button").forEach((b) => { b.disabled = false; }); // si puo' riprovare
       $("ev-body").insertAdjacentHTML("beforeend", `<p class="form-error" role="alert">${esc(e.message)}</p>`);
     }
     return;
@@ -631,19 +649,21 @@ document.addEventListener("click", async (ev) => {
 
 $("propose").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  const data = Object.fromEntries(new FormData(ev.target));
+  const data = Object.fromEntries(new FormData(ev.target)), btn = ev.target.querySelector("[type=submit]");
+  if (btn.disabled) return; // doppio clic / doppio Invio: una proposta sola
+  btn.disabled = true;
   try {
     await api("/api/proposals", { ...data, by: state.me });
     $("form").close();
     state.props = await api("/api/proposals");
     render();
-  } catch (e) { $("form-error").textContent = e.message; }
+  } catch (e) { $("form-error").textContent = e.message; } finally { btn.disabled = false; }
 });
 
 document.addEventListener("toggle", (ev) => {
   const c = ev.target.classList;
   if (c && c.contains("rsv")) state.rsvOpen = ev.target.open;
-  else if (c && c.contains("gone")) state.goneOpen = ev.target.open;
+  else if (c && c.contains("gone") && !c.contains("readfold")) state.goneOpen = ev.target.open;
 }, true);
 matchMedia("(max-width: 700px)").addEventListener("change", () => { state.week = null; loadAll(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
@@ -763,4 +783,34 @@ document.addEventListener("click", (ev) => {
   if (!t) return;
   const off = document.body.classList.toggle("norail");
   localStorage.setItem("railOff", off ? "1" : "0");
+});
+
+/* Tastiera: Invio nei campi di «Ci sono io» (ora di uscita, nota) = premere «Ci sono io» o salvare la modifica;
+   Invio nella nota di un conflitto = spunta «Gestito»; Esc chiude anche il pannello a destra (da 1200px non e' modale). */
+document.addEventListener("keydown", (ev) => {
+  const el = ev.target;
+  if (ev.key === "Enter" && !ev.isComposing && el instanceof HTMLInputElement) {
+    const box = el.closest(".cov-force"), tr = el.classList.contains("rnote") && el.closest("tr");
+    const b = box ? box.querySelector('[data-covforce$="|on"]') : tr ? tr.querySelector("[data-rsv]") : null;
+    if (b && !b.disabled) { ev.preventDefault(); b.click(); }
+    return;
+  }
+  const vd = document.querySelector(".vd-menu:not([hidden])"); // tendina delle viste: Esc la chiude e il fuoco torna al pulsante
+  if (ev.key === "Escape" && vd) { vd.hidden = true; const bb = document.querySelector("[data-vd]"); if (bb) { bb.setAttribute("aria-expanded", "false"); bb.focus(); } return; }
+  if (ev.key !== "Escape" || !$("ev").open || !$("menu").hidden) return;
+  let modal = false; try { modal = !!document.querySelector("dialog[open]:modal"); } catch { /* :modal non supportato */ }
+  if (!modal) $("ev").close(); // una finestra modale sopra (o il dettaglio modale sul telefono) la chiude il browser
+});
+/* «Ci sono io» gia' attivo: cambiando ora o nota compare la spunta per salvare. */
+document.addEventListener("input", (ev) => {
+  const box = ev.target.closest && ev.target.closest(".cov-force.mine"), s = box && box.querySelector(".cov-save");
+  if (s) s.hidden = false;
+});
+
+/* Modifiche in Famiglia (turni, routine, persone...): la settimana si aggiorna da sola, senza ricaricare la pagina. */
+document.addEventListener("fam-changed", async () => {
+  try { state.cov = window.FAM && window.COVERAGE ? await FAM.coverageInput() : null; } catch { state.cov = null; }
+  if (state.tab === "week" && state.week) render();
+  // pannello del turno aperto: si aggiorna (chi copre, giorni, ora); se il turno non c'e' piu' in quel giorno si chiude
+  if ($("ev").open && state.evKey) { if (state.covOcc && state.covOcc[state.evKey]) showCoverage(state.evKey); else $("ev").close(); }
 });

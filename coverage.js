@@ -167,7 +167,9 @@ function check(input, o, who, override, people, forced) {
     if (!s) return { who, override, forced: isForced, free: false, tentative: false, reasons: [{ code: "unknown", who }] };
     if (!supportFree(s, o.from, o.to, input.timezone)) {
       reasons.push({ code: s.availability.length ? "unavailable" : "no_availability", who, from: new Date(o.from).toISOString(), to: new Date(o.to).toISOString() });
-      busy = true;
+      // la disponibilita' dichiarata di una figura di supporto e' solo un'indicazione: se l'hanno scelta per quel giorno
+      // (sostituto del giorno) vale come «da confermare», non come esclusa
+      if (override) tentative = true; else busy = true;
     }
   }
   const b = clashWith(people.get(whoKey(who)), o);

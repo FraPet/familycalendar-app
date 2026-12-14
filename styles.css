@@ -533,6 +533,11 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
 .cov-force input { padding: 4px 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: 600 13px var(--font); border-radius: 0; }
 .cov-force .cov-note { flex: 1 1 120px; min-width: 0; }
 .cov-force .cfm svg { color: var(--ink); }
+/* ora di uscita: orologio + «Esco alle» davanti al campo, cosi' si capisce a cosa serve */
+.cov-lv { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); font: 600 12px var(--font); }
+.cov-lv svg { flex: none; }
+.cov-force .cov-save { border-color: var(--ink); }
+.cov-force .cfm[hidden] { display: none; }
 @media (max-width: 700px) {
   .gcov .cov > svg, .covpin .cov > svg { display: none; }
   .cov-line { width: 6px; }
@@ -546,6 +551,8 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
 .schede .ti { display: none; }
 @media (min-width: 701px) {
   .util.oggi { grid-column: 1; grid-row: 1; justify-self: start; margin-left: 78px; }
+  /* con «Oggi» visibile (fuori dalla settimana corrente) «succ.» finiva su una seconda riga: posti fissi nella prima */
+  #prev { grid-column: 1; grid-row: 1; justify-self: start; } .marchio { grid-column: 2; grid-row: 1; } #next { grid-column: 3; grid-row: 1; }
 }
 @media (max-width: 700px) {
   .barra { grid-template-columns: 1fr auto auto; min-height: 52px; }
@@ -663,6 +670,34 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
   .me .vseg { display: none; }
   #rail { top: 76px; }
   #ev[open] { top: 60px; }
+  /* tra 1200 e ~1400px la barra non ci stava (il profilo usciva a destra): titolo e marchio si accorciano, le schede restano */
+  .marchio, .navrange { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .testa .schede { flex: none; }
+}
+@media (min-width: 1200px) and (max-width: 1599px) {
+  .marchio { display: none; }
 }
 
 .fm-mk { margin-left: auto; display: inline-flex; gap: 3px; } .fm-mk + .fm-ed { margin-left: 0; }
+
+.cov-edit { margin-top: 16px; width: 100%; justify-content: center; gap: 8px; border-top: 1px solid var(--line); } .cov-edit small { font: 600 12px var(--font); }
+
+/* Turno scoperto: bordo rosso pieno e dentro tutto grigio (niente colori), cosi' risalta in negativo */
+.cov.s-uncovered, .cov-big.s-uncovered { background: transparent; border: 2px solid var(--red); color: var(--dim); }
+.cov.s-uncovered > svg, .cov.s-uncovered b { color: var(--dim); }
+.cov.s-uncovered .cov-link > *:not(.cov-x):not(.cov-line), .cov-big.s-uncovered .cov-link > *:not(.cov-x):not(.cov-line) { filter: grayscale(1) contrast(.8); opacity: .75; }
+.cov.s-uncovered .cov-line { border-top-color: var(--dim); }
+
+.fm-unc { display: flex; align-items: center; gap: 8px; margin: 8px 0; padding: 6px 10px; border: 2px solid var(--red); color: var(--ink); } .fm-unc svg { color: var(--red); } .fm-unc b { font: 800 16px var(--font); } .fm-unc small { color: var(--dim); }
+
+/* sostituto scelto per il giorno: resta evidenziato anche se non e' libero (e allora si vede il motivo accanto) */
+.cov-ck.chosen { outline: 2px dashed var(--ink); outline-offset: 1px; }
+
+/* Da 1200px Famiglia, Novita' e Proposte (colonne da 760px) restavano incollate a sinistra con il vuoto a destra:
+   senza colonna laterale (li' non serve) il contenuto sta al centro. */
+@media (min-width: 1200px) {
+  body[data-tab]:not([data-tab="week"]) .shell { grid-template-columns: minmax(0, 1fr); }
+  body[data-tab]:not([data-tab="week"]) #rail { display: none; }
+  body[data-tab]:not([data-tab="week"]) .shell main { max-width: 824px; margin: 0 auto; }
+  body[data-tab]:not([data-tab="week"]) .railtoggle { visibility: hidden; }
+}

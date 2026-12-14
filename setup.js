@@ -276,9 +276,12 @@
   const mins = (t) => { const [h, m] = String(t || "0:0").split(":"); return +h * 60 + +m; };
   /** Una routine ha gia' il suo turno se e' collegata, oppure se c'e' un turno dello stesso figlio, tipo e ora (creato a mano). */
   const routineAt = (r) => (isOut(r) && mins(r.ends) - mins(r.starts) > 180 ? r.ends : r.starts);
-  const covered = (d, r) => d.critical_slots.some((z) => z.routine_id === r.id || (z.child_id === r.child_id && z.kind === (isOut(r) ? "school_out" : "school_in") && String(z.at).slice(0, 5) === String(routineAt(r)).slice(0, 5)));
+  const same = (d, r) => d.critical_slots.filter((z) => z.routine_id === r.id || (z.child_id === r.child_id && z.kind === (isOut(r) ? "school_out" : "school_in") && String(z.at).slice(0, 5) === String(routineAt(r)).slice(0, 5)));
+  /** Giorni della routine che nessun turno copre ancora (un turno solo per alcuni giorni non basta). */
+  const missingDays = (d, r) => { const have = new Set(same(d, r).flatMap((z) => z.weekdays || [])); return (r.weekdays || []).filter((w) => !have.has(w)); };
+  const covered = (d, r) => !missingDays(d, r).length;
   const draftSlots = (d) => d.routines.filter((r) => !covered(d, r)).map((r) => ({
-    id: "r:" + r.id, child_id: r.child_id, kind: isOut(r) ? "school_out" : "school_in", label: "", weekdays: r.weekdays,
+    id: "r:" + r.id, child_id: r.child_id, kind: isOut(r) ? "school_out" : "school_in", label: "", weekdays: missingDays(d, r),
     at: routineAt(r), location: r.location || "", travel_minutes: 0, needs_car: false, vehicle_id: null, draft: true }));
   function slotFromRoutine(rid) {
     const r = F.d.routines.find((z) => z.id === rid); if (!r) return;
@@ -287,6 +290,7 @@
     const click = (sel) => { const e = form.querySelector(sel); if (e) e.click(); };
     click(`[data-field="routine"] [data-v="${r.id}"]`);
     click(`[data-field="kind"] [data-v="${isOut(r) ? "school_out" : "school_in"}"]`);
+    const miss = missingDays(F.d, r); if (miss.length) setDays(form, "days", miss);
   }
   const hasSlot = (r) => covered(F.d, r);
   const slotFromBtn = (r) => (isAdult() && !hasSlot(r) ? `<button class="cfm fm-ed fm-mk" data-fa="slotfrom" data-id="${r.id}" title="Crea il turno da questa routine" aria-label="Crea il turno da questa routine">${IC.plus}${IC.slot}</button>` : "");
@@ -294,7 +298,7 @@
     return kids().map((k) => {
       const rs = F.d.routines.filter((r) => r.child_id === k.id).sort((a, b) => String(a.starts).localeCompare(String(b.starts)));
       if (!rs.length) return "";
-      return `<div class="fm-group">${whoM(k, true)}<div class="fm-glist">${rs.map((r) => `<div class="fm-row">${daysHtml(r.weekdays)}<b class="fm-time">${t5(r.starts)}–${t5(r.ends)}</b><span class="fm-name">${x(r.title)}${r.location ? `<small>${x(r.location)}</small>` : ""}</span>${slotFromBtn(r)}${editBtn("routine", r.id)}</div>`).join("")}</div></div>`;
+      return `<div class="fm-group">${whoM(k, true)}<div class="fm-glist">${rs.map((r) => `<div class="fm-row">${daysHtml(r.weekdays)}<b class="fm-time">${t5(r.starts)}–${t5(r.ends)}</b><span class="fm-name">${x(r.title)}${r.location ? `<small>${x(r.location)}</small>` : ""}</span>${editBtn("routine", r.id)}</div>`).join("")}</div></div>`;
     }).join("");
   }
   const chainOf = (sid) => F.d.slot_assignees.filter((a) => a.slot_id === sid).sort((a, b) => a.position - b.position);
@@ -315,7 +319,18 @@
     const slotName = (id) => { const s = F.d.critical_slots.find((z) => z.id === id); if (!s) return ""; const k = mem(s.child_id); return `${whoM(k)}${tag((SLOT_KIND[s.kind] || SLOT_KIND.other)[1], t5(s.at))}`; };
     const exHtml = `<div class="fm-sub"><span class="fm-subh">${IC.ban}<b>Senza turno</b><em>${ex.length}</em>${isAdult() ? `<button class="cfm" data-fa="add" data-k="except" aria-label="Aggiungi giorni senza turno">${IC.plus}</button>` : ""}</span>
       ${ex.map((e) => `<div class="fm-row">${tag(IC.cal, range(e.starts_on, e.ends_on))}${tag("", REASON[e.reason] || "")}${e.slot_id ? slotName(e.slot_id) : tag(IC.slot, "Tutti")}<span class="fm-name">${e.note ? `<small>${x(e.note)}</small>` : ""}</span>${editBtn("except", e.id)}</div>`).join("")}</div>`;
-    return rows + (rows || ex.length ? exHtml : "");
+    return uncoveredHtml() + rows + (rows || ex.length ? exHtml : "");
+  }
+  /** Quanti turni dei prossimi 7 giorni non sono coperti (stesso motore del calendario). */
+  function uncoveredHtml() {
+    try {
+      const inp = typeof state !== "undefined" && state.cov && state.cov.input;
+      if (!inp || !window.COVERAGE) return "";
+      const from = new Date().toLocaleDateString("sv-SE");
+      const bad = COVERAGE.computeCoverage({ ...inp, events: (state.covIn && state.covIn.events) || [] }, from, 7).filter((o) => o.status === "uncovered");
+      if (!bad.length) return "";
+      return `<div class="fm-unc" title="Turni non coperti nei prossimi 7 giorni">${IC.close}<b>${bad.length}</b><small>non coperti · 7 giorni</small></div>`;
+    } catch { return ""; }
   }
   function secCals() {
     return F.d.calendars.slice().sort((a, b) => (a.owner_member_id ? 1 : 0) - (b.owner_member_id ? 1 : 0) || String(a.name).localeCompare(String(b.name))).map((c) => {
@@ -357,6 +372,8 @@
   }
 
   F.render = () => {
+    // aperta dalla Settimana («Modifica tutti i giorni»): salvare non deve disegnare la pagina Famiglia sopra la settimana
+    if (typeof state !== "undefined" && state.tab !== "family") return;
     setHead();
     const v = view();
     if (F.st === "idle") { F.st = "loading"; F.reload().then(() => { if (state.tab === "family") F.render(); }); }
@@ -451,7 +468,7 @@
         btn.disabled = true;
         await current.save(vals);
         dlg.close();
-        await F.reload(); F.render();
+        await F.reload(); F.render(); document.dispatchEvent(new Event("fam-changed"));
       } catch (e) { err.textContent = e.message; } finally { btn.disabled = false; }
     });
     form.addEventListener("click", async (ev) => {
@@ -485,7 +502,7 @@
       if (b.dataset.fx === "del") {
         if (!b.classList.contains("armed")) { b.classList.add("armed"); b.innerHTML = IC.trash + "<small>Elimina?</small>"; setTimeout(() => { if (b.isConnected) { b.classList.remove("armed"); b.innerHTML = IC.trash; } }, 4000); return; }
         b.disabled = true;
-        try { await current.remove(); dlg.close(); await F.reload(); F.render(); } catch (e) { form.querySelector(".form-error").textContent = e.message; b.disabled = false; }
+        try { await current.remove(); dlg.close(); await F.reload(); F.render(); document.dispatchEvent(new Event("fam-changed")); } catch (e) { form.querySelector(".form-error").textContent = e.message; b.disabled = false; }
       }
     });
     return dlg;
@@ -656,7 +673,7 @@
         await api().upd("calendars", b.dataset.id, { display_name: name || null });
         const c = F.d.calendars.find((k) => k.id === b.dataset.id);
         if (c && !c.owner_member_id && !F.demo) setCommon(name || "Comune");
-        await F.reload(); F.render();
+        await F.reload(); F.render(); document.dispatchEvent(new Event("fam-changed"));
       } catch (e) { b.disabled = false; view().insertAdjacentHTML("afterbegin", `<div class="err" role="alert">${x(e.message)}</div>`); }
     }
   });
@@ -667,8 +684,14 @@
     const name = f.family.value.trim(), me = f.me.value.trim(), c = f.querySelector('[data-field="color"] [aria-pressed=true]');
     if (!name || !me) { err.textContent = "Nomi?"; return; }
     f.querySelector("[type=submit]").disabled = true;
-    try { await api().createFamily(name, me, c ? c.dataset.v : null); F.mode = "wizard"; F.step = 1; await F.reload(); F.render(); }
+    try { await api().createFamily(name, me, c ? c.dataset.v : null); F.mode = "wizard"; F.step = 1; await F.reload(); F.render(); document.dispatchEvent(new Event("fam-changed")); }
     catch (e) { err.textContent = e.message; f.querySelector("[type=submit]").disabled = false; }
+  });
+  // nome del calendario: Invio = spunta «Salva»
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" || ev.isComposing || !ev.target.classList || !ev.target.classList.contains("fm-calname")) return;
+    const b = ev.target.parentElement.querySelector('[data-fa="cal-save"]');
+    if (b && !b.disabled) { ev.preventDefault(); b.click(); }
   });
   // colori del modulo "Nuova famiglia" (fuori dalla finestra)
   document.addEventListener("click", (ev) => {
@@ -685,6 +708,7 @@
       F.mode = mode === "wizard" ? "wizard" : "all";
       if (mode === "wizard") F.step = 0;
       F.st = "idle";
+      const ev = document.getElementById("ev"); if (ev && ev.open) ev.close(); // il pannello del turno non resta sopra la Famiglia
       state.tab = "family";
       render();
       window.scrollTo(0, 0);
@@ -719,7 +743,8 @@
     async materialise(rid) {
       const r = F.d.routines.find((z) => z.id === rid); if (!r) throw new Error("Routine?");
       const d = draftSlots(F.d).find((z) => z.id === "r:" + rid);
-      const row = { child_id: r.child_id, kind: d.kind, weekdays: r.weekdays, at: d.at, location: r.location || "", travel_minutes: 0, needs_car: false, vehicle_id: null, routine_id: r.id };
+      if (!d) { const have = same(F.d, r)[0]; if (have) return have.id; throw new Error("Routine?"); } // turno gia' creato (altro tocco o altro dispositivo): niente doppioni
+      const row = { child_id: r.child_id, kind: d.kind, weekdays: d.weekdays, at: d.at, location: r.location || "", travel_minutes: 0, needs_car: false, vehicle_id: null, routine_id: r.id };
       const made = await api().ins("critical_slots", { ...row, family_id: fam() });
       await F.reload();
       return made.id;
@@ -749,7 +774,7 @@
       };
     },
     /** Sostituzione per un giorno (who = {type, id} oppure null per togliere). */
-    async substitute(slotId, date, who) { await api().setSub(slotId, date, who); await F.reload(); },
+    async substitute(slotId, date, who) { await api().setSub(slotId, date, who); await F.reload(); document.dispatchEvent(new Event("fam-changed")); },
     /** «Ci sono io» per un giorno (data = {leavesAt, note} oppure null per annullare). */
     async force(slotId, date, data) { await api().setForce(slotId, date, data); await F.reload(); },
     /** Persona come nel resto della pagina: iniziali sul colore (componente) o con il solo bordo (figura di supporto). */
