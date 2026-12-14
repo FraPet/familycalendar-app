@@ -815,3 +815,8 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
 .prefs .pfx-sw { color: var(--ink); }
 .prefs .pfx-tm, .prefs .pfx-days { text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
 .prefs .pfx-days small { font: inherit; }
+
+/* orario di lavoro e periodi di non disponibilita' sotto la persona */
+.fm-avrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -4px 0 10px 46px; }
+.fm-avrow .fm-slotlet { display: inline-flex; align-items: center; gap: 6px; }
+.fm-tag.away { cursor: pointer; background: none; border: 1px solid var(--ink); font: 700 13px var(--font); color: var(--ink); display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; }

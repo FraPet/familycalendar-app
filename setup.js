@@ -13,6 +13,8 @@
   const x = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const SV = (d, w = 18) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">${d}</svg>`;
   const IC = {
+    work: SV('<path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16"/>', 16),
+    away: SV('<path d="M3 12l18-8-7 17-3-7z"/>', 16),
     home: SV('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'),
     people: SV('<circle cx="8" cy="8" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M2 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M15 20v-1.5a4 4 0 0 1 4-4h1"/>'),
     support: SV('<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>'),
@@ -72,13 +74,16 @@
       d.me = { member_id: row.member_id, role: row.role };
       const res = await Promise.all([sb.from("members").select("id,name,role,color,user_id,email,created_at"),
         sb.from("calendars").select("id,name,display_name,owner_member_id,kind,created_at"), ...TABLES.map((t) => sb.from(t).select("*")),
-        sb.from("families").select("timezone").eq("id", row.family_id), sb.from("slot_substitutions").select("*"), sb.from("slot_forcings").select("*")]);
+        sb.from("families").select("timezone").eq("id", row.family_id), sb.from("slot_substitutions").select("*"), sb.from("slot_forcings").select("*"),
+        sb.from("member_work_hours").select("*"), sb.from("member_unavailability").select("*")]);
       d.members = must(res[0]); d.calendars = must(res[1]);
       TABLES.forEach((t, i) => { d[t] = must(res[i + 2]); });
-      const [tz, subs, forc] = res.slice(TABLES.length + 2);
+      const [tz, subs, forc, wh, un] = res.slice(TABLES.length + 2);
       d.timezone = (!tz.error && tz.data[0] && tz.data[0].timezone) || "Europe/Rome";
       d.slot_substitutions = subs.error ? null : subs.data; // null = migrazione 0016 non ancora online
       d.slot_forcings = forc.error ? null : forc.data; // null = migrazione 0017 non ancora online
+      d.member_work_hours = wh.error ? null : wh.data; // null = migrazione 0019 non ancora online
+      d.member_unavailability = un.error ? null : un.data;
       // stato degli inviti (solo gli adulti li leggono; senza la migrazione 0014 resta null)
       const inv = await sb.from("member_invites").select("member_id,status,expires_at").eq("status", "pending");
       d.member_invites = inv.error ? null : inv.data;
@@ -239,10 +244,21 @@
     const f = F.d.family;
     return `<div class="fm-row"><span class="fm-big">${x(f.name)}</span>${editBtn("family", f.id)}</div>`;
   }
+  /** Orario di lavoro (fasce in cui non e' disponibile) e periodi di non disponibilita' di un adulto o ragazzo. */
+  const workOf = (mid) => (F.d.member_work_hours || []).filter((w) => w.member_id === mid);
+  const awayOf = (mid) => (F.d.member_unavailability || []).filter((u) => u.member_id === mid && u.to_date >= new Date().toLocaleDateString("sv-SE")).sort((a, b) => a.from_date.localeCompare(b.from_date));
+  const dm = (iso) => { const [, m, d] = String(iso).split("-"); return `${d}/${m}`; };
+  function availHtml(m) {
+    if (m.role === "child" || F.d.member_work_hours === null) return "";
+    const work = workOf(m.id).map((w) => `<span class="fm-slotlet" title="Al lavoro">${IC.work}${daysHtml(w.weekdays)}<b>${t5(w.starts)}–${t5(w.ends)}</b></span>`).join("");
+    const away = awayOf(m.id).map((u) => `<button type="button" class="fm-tag away" data-fa="edit" data-k="away" data-id="${u.id}" title="${x(u.note || "Non disponibile")}">${IC.away}<b>${dm(u.from_date)}${u.to_date !== u.from_date ? "–" + dm(u.to_date) : ""}${u.from_time ? " " + t5(u.from_time) + "–" + t5(u.to_time) : ""}</b></button>`).join("");
+    const add = isAdult() ? `<button class="cfm fm-ed" data-fa="edit" data-k="away" data-id="new:${m.id}" aria-label="Non disponibile" title="Non disponibile (viaggio, impegno)">${IC.away}${IC.plus}</button>` : "";
+    return `<div class="fm-avrow">${work}${away}${add}</div>`;
+  }
   function secPeople() {
     return F.d.members.slice().sort((a, b) => ["adult", "teen", "child"].indexOf(a.role) - ["adult", "teen", "child"].indexOf(b.role) || byCreated(a, b)).map((m) => {
       const acc = m.user_id ? tag(IC.link, "", "ok") : m.email ? inviteTag(m) : "";
-      return `<div class="fm-row">${whoM(m, true)}<span class="fm-name">${x(m.name)}</span>${tag(ROLE[m.role][1], ROLE[m.role][0])}${acc}${editBtn("people", m.id)}</div>`;
+      return `<div class="fm-row">${whoM(m, true)}<span class="fm-name">${x(m.name)}</span>${tag(ROLE[m.role][1], ROLE[m.role][0])}${acc}${editBtn("people", m.id)}</div>${availHtml(m)}`;
     }).join("");
   }
   /** Invito: tratteggiato = in attesa, rosso = scaduto o rifiutato (si rinnova salvando di nuovo l'email). */
@@ -531,16 +547,37 @@
       const spec = [{ k: "name", type: "text", label: "Nome", value: m ? m.name : "", req: true, max: 40 },
         ...(self ? [] : [{ k: "role", type: "seg", label: "Ruolo", value: m ? m.role : "child", opts: Object.entries(ROLE).map(([k, [l, ic]]) => [k, `${ic}<small>${l}</small>`]) }]),
         { k: "color", type: "color", label: "Colore", value: m && m.color ? m.color : PALETTE[F.d.members.length % PALETTE.length] },
-        ...(m && m.user_id ? [] : [{ k: "email", type: "email", label: "Email (accesso)", value: m ? m.email || "" : "", max: 120, ph: "solo adulti e ragazzi" }])];
+        ...(m && m.user_id ? [] : [{ k: "email", type: "email", label: "Email (accesso)", value: m ? m.email || "" : "", max: 120, ph: "solo adulti e ragazzi" }]),
+        ...(m && m.role !== "child" && F.d.member_work_hours !== null ? [{ k: "work", type: "avail", label: "Al lavoro (non disponibile)", value: workOf(m.id) }] : [])];
       const canDel = m && !self && !m.user_id;
       openForm(m ? m.name : "Persona", IC.people, spec, async (v) => {
         const row = { name: v.name, color: v.color };
         if (!self) row.role = v.role || "child";
         if ("email" in v) row.email = row.role === "child" ? null : v.email || null;
-        if (m) return api().upd("members", m.id, row);
+        if (m) {
+          await api().upd("members", m.id, row);
+          if (v.work && row.role !== "child") { await api().delWhere("member_work_hours", "member_id", m.id); for (const a of v.work) await api().ins("member_work_hours", { member_id: m.id, family_id: fam(), weekdays: a.weekdays, starts: a.starts, ends: a.ends }); }
+          return;
+        }
         const r = await api().ins("members", { ...row, family_id: fam() });
         await api().afterMember(r, F.d).catch(() => {});
-      }, canDel ? () => api().del("members", m.id) : null, (v) => need(v.name, "Nome?") || need(!v.email || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email), "Email?"));
+      }, canDel ? () => api().del("members", m.id) : null, (v) => need(v.name, "Nome?") || need(!v.email || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email), "Email?") || need(!v.work || v.work.every((a) => a.weekdays.length && a.starts && a.ends && a.ends > a.starts), "Fascia?"));
+    },
+    away(id) {
+      const isNew = String(id).startsWith("new:"), u = isNew ? null : (F.d.member_unavailability || []).find((z) => z.id === id), mid = isNew ? id.slice(4) : u && u.member_id, m = mem(mid);
+      if (!m) return;
+      const today = new Date().toLocaleDateString("sv-SE");
+      const spec = [{ k: "from", type: "date", label: "Dal", value: u ? u.from_date : today, req: true },
+        { k: "to", type: "date", label: "Al (compreso)", value: u ? u.to_date : today, req: true },
+        { k: "ft", type: "time", label: "Dalle (vuoto = giornata intera)", value: u && u.from_time ? t5(u.from_time) : "" },
+        { k: "tt", type: "time", label: "Alle", value: u && u.to_time ? t5(u.to_time) : "" },
+        { k: "note", type: "text", label: "Nota", value: u ? u.note || "" : "", max: 120, ph: "viaggio, impegno importante…" }];
+      openForm(`${m.name}: non disponibile`, IC.away, spec, async (v) => {
+        const row = { from_date: v.from, to_date: v.to, from_time: v.ft || null, to_time: v.ft ? v.tt : null, note: v.note };
+        if (u) return api().upd("member_unavailability", u.id, row);
+        await api().ins("member_unavailability", { ...row, member_id: m.id, family_id: fam() });
+      }, u ? () => api().del("member_unavailability", u.id) : null,
+      (v) => need(v.from && v.to && v.to >= v.from, "Date?") || need(!v.ft === !v.tt, "Dalle e alle insieme") || need(!v.ft || v.tt > v.ft, "Orario?"));
     },
     support(id) {
       const s = id ? sup(id) : null;
@@ -761,11 +798,13 @@
         canForce: isAdult() && (F.demo || d.slot_forcings !== null), forceOnline: F.demo || d.slot_forcings !== null, me: d.me ? d.me.member_id : null,
         input: {
           timezone: d.timezone || "Europe/Rome",
-          members: d.members.map((m) => ({ id: m.id, name: m.name, role: m.role })),
+          members: d.members.map((m) => ({ id: m.id, name: m.name, role: m.role, workHours: (d.member_work_hours || []).filter((w) => w.member_id === m.id).map((w) => ({ weekdays: w.weekdays, starts: hh(w.starts), ends: hh(w.ends), label: w.label || "" })) })),
+          unavailability: (d.member_unavailability || []).map((u) => ({ memberId: u.member_id, from: u.from_date, to: u.to_date, fromTime: u.from_time ? hh(u.from_time) : null, toTime: u.to_time ? hh(u.to_time) : null, note: u.note || "" })),
+          routines: d.routines.map((r) => ({ id: r.id, starts: hh(r.starts), ends: hh(r.ends) })),
           support: d.support_people.map((p) => ({ id: p.id, name: p.name, kind: p.kind, availability: availOf(p.id).map((a) => ({ weekdays: a.weekdays, starts: hh(a.starts), ends: hh(a.ends) })) })),
           vehicles: d.vehicles.map((v) => ({ id: v.id, name: v.name })),
           slots: d.critical_slots.concat(draftSlots(d)).map((s) => ({ id: s.id, childId: s.child_id, kind: s.kind, label: s.label || "", weekdays: s.weekdays, at: hh(s.at), location: s.location || "",
-            travelMinutes: +s.travel_minutes || 0, needsCar: !!s.needs_car || !!s.vehicle_id, vehicleId: s.vehicle_id || null, validFrom: s.valid_from || null, validTo: s.valid_to || null })),
+            travelMinutes: +s.travel_minutes || 0, needsCar: !!s.needs_car || !!s.vehicle_id, vehicleId: s.vehicle_id || null, validFrom: s.valid_from || null, validTo: s.valid_to || null, routineId: s.routine_id || (String(s.id).startsWith("r:") ? String(s.id).slice(2) : null) })),
           assignees: d.slot_assignees.map((a) => ({ slotId: a.slot_id, position: a.position, memberId: a.member_id || null, supportId: a.support_id || null })),
           exceptions: d.slot_exceptions.map((e) => ({ slotId: e.slot_id || null, startsOn: e.starts_on, endsOn: e.ends_on })),
           overrides: (d.slot_substitutions || []).map((o) => ({ slotId: o.slot_id, date: o.on_date, memberId: o.member_id || null, supportId: o.support_id || null })),
