@@ -941,3 +941,21 @@ button.cov-ck:hover { background: color-mix(in srgb, var(--ink) 6%, var(--panel)
 .cov-kid.last { border-bottom: 1px solid var(--ink); }
 .cov.nokid .cov-link > .fm-who:first-child, .cov.nokid .cov-line { display: none; }
 .gcov { justify-items: start; } .gcov > .cov { width: auto; }
+/* nome del figlio in verticale (si legge dal basso verso l'alto), alto quanto la sua riga */
+.cov-kid { padding: 0; }
+.cov-kid .fm-who { writing-mode: vertical-rl; transform: rotate(180deg); height: 100%; max-height: 100%; width: 22px; min-width: 22px; padding: 6px 0; font-size: 12px; letter-spacing: .04em; }
+/* etichetta del figlio: testo semplice nel carattere dell'app, con una barra del suo colore (non piu' un chip pieno) */
+.cov-kid .fm-who { background: none; color: var(--ink) !important; outline: 0; box-sizing: border-box; width: 20px; min-width: 20px; padding: 4px 0; border-right: 3px solid var(--o); font: 700 11px var(--font); letter-spacing: .14em; text-transform: uppercase; }
+.cov-kid { justify-items: center; }
+/* etichetta attaccata alla riga: barra a filo con il bordo sinistro delle celle, testo vicino */
+.cov-kid { justify-items: end; align-items: stretch; padding: 0; }
+.cov-kid .fm-who { height: auto; max-height: none; align-self: stretch; margin: 0; padding: 4px 6px 4px 0; width: auto; min-width: 0; border-right-width: 4px; }
+
+/* di nuovo orizzontale: barra del colore a sinistra del nome, nome su una riga */
+.cov-kid { display: flex; align-items: flex-start; justify-content: flex-end; padding: 6px 4px 0 0; }
+.cov-kid .fm-who { writing-mode: horizontal-tb; transform: none; height: auto; align-self: auto; width: auto; min-width: 0; max-width: 100%; padding: 2px 6px; border-right: 0; border-left: 4px solid var(--o); font: 700 11px var(--font); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* il giorno di oggi (nome e numero) e' riquadrato in rosso, come la linea dell'ora */
+.gh.today { border: 2px solid var(--red); border-left-width: 2px; margin-left: 1px; padding: 6px 8px 4px; }
+.gh.today span, .gh.today b { color: var(--red); }
+.gh.today::after { display: none; }
