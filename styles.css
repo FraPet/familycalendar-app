@@ -545,9 +545,6 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
 
 /* ---------- Nuova disposizione: intervallo in alto, schede in basso su telefono, scorrimento tra i periodi ---------- */
 #view { touch-action: pan-y pinch-zoom; }
-#view.sw-on { overflow: hidden; }
-.sw-track { display: flex; width: 300%; will-change: transform; }
-.sw-p { width: 33.3333%; flex: none; min-width: 0; }
 .navrange { display: none; }
 .util.oggi { border: 1px solid #fff; padding: 4px 10px; font: 600 12px var(--font); letter-spacing: .1em; text-transform: uppercase; justify-self: end; }
 .util.oggi:hover { text-decoration: none; background: #fff2; }

@@ -1,5 +1,9 @@
 // Salva la pagina per aprirla anche offline; i dati (/api e Supabase) si chiedono sempre alla rete.
-const CACHE = "agenda-v106";
+<<<<<<< HEAD
+const CACHE = "agenda-v107";
+=======
+const CACHE = "agenda-v107";
+>>>>>>> parent of c1a4f98 (PWA (locale): scorrimento come Google, i periodi accanto si vedono mentre si trascina (v104))
 // Percorsi relativi alla cartella dell'app: funziona sia su localhost sia in una sottocartella (GitHub Pages).
 const BASE = self.registration.scope;
 // Libreria Supabase a versione fissa (la stessa di index.html): senza di lei, offline la pagina resta senza dati e senza menu.
