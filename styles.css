@@ -501,7 +501,7 @@ button.fm-empty:hover { outline: 2px solid var(--ink); outline-offset: -1px; col
 .gcov { border-left: 1px solid var(--line); border-bottom: 1px solid var(--ink); padding: 3px; display: grid; gap: 2px; align-content: start; min-width: 0; }
 .cov-l { display: flex; justify-content: flex-end; padding: 6px 4px 0 0; color: var(--dim); border-bottom: 1px solid var(--ink); }
 /* sull'ora: un filo attraversa la colonna all'ora del turno, il chip sta a destra */
-.covpin { position: absolute; left: 0; right: 0; height: 0; z-index: 3; border-top: 1px solid var(--st); pointer-events: none; }
+.covpin { position: absolute; left: 0; right: 0; height: 0; z-index: 6; border-top: 1px solid var(--st); pointer-events: none; }
 .covpin .cov { position: absolute; right: 2px; max-width: calc(100% - 4px); pointer-events: auto; }
 .cov.pin { font-size: 11px; padding: 1px 4px 1px 2px; }
 .covlane { position: relative; margin-bottom: 3px; }
