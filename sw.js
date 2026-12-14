@@ -1,12 +1,12 @@
 // Salva la pagina per aprirla anche offline; i dati (/api) si chiedono sempre alla rete.
-const CACHE = "agenda-v40";
+const CACHE = "agenda-v41";
 // Percorsi relativi alla cartella dell'app: funziona sia su localhost sia in una sottocartella (GitHub Pages).
 const BASE = self.registration.scope;
 const SHELL = ["", "index.html", "styles.css", "app.js", "supa.js", "menu.js", "manifest.webmanifest", "icon.svg"].map((p) => BASE + p);
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))));
 self.addEventListener("fetch", (e) => {
   if (new URL(e.request.url).pathname.startsWith("/api/")) return;
-  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+  e.respondWith(fetch(e.request, { cache: "no-cache" }).catch(() => caches.match(e.request)));
 });
 
 // Notifiche push: il server manda {title, body, tag, url}.

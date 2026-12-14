@@ -9,8 +9,10 @@ const OWNER = { Francesco: "francesco", Alice: "alice" };
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
 const SUPA = { session: null, people: null };
 SUPA.ready = sb.auth.getSession().then(({ data }) => { SUPA.session = data.session; });
-sb.auth.onAuthStateChange((_e, s) => {
+sb.auth.onAuthStateChange((ev, s) => {
+  const primo = !SUPA.session && s; // appena entrati: ridisegna con i dati veri
   SUPA.session = s;
+  if (primo && typeof loadAll === "function") setTimeout(() => { state.week = null; loadAll(); }, 0);
   // Subito dopo l'accesso Google consegna il token di rinnovo: lo affidiamo alla funzione che lo conserva cifrato (una volta sola).
   if (s?.provider_refresh_token) {
     const done = "gtoken:" + s.user.id;
