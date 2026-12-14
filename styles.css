@@ -373,3 +373,4 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 .card .read-btn svg { color: var(--dim); }
 .readfold .gone-row b { text-decoration: none; }
 .readfold summary svg { color: var(--c); }
+.lane.none { height: 11px !important; }

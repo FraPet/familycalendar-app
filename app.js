@@ -2,10 +2,10 @@ const R0 = 7 * 60, R1 = 22 * 60; // fascia mostrata nella striscia del giorno
 const CRIT = [9, 16];
 const INITIAL = { francesco: "F", alice: "A", casa: "C" };
 /** Persona = iniziale su fondo del suo colore (niente emoticon). */
-const who = (o) => (INITIAL[o] ? `<i class="who o-${{ francesco: "f", alice: "a", casa: "c" }[o]}" title="${{ francesco: "Francesco", alice: "Alice", casa: "Casa" }[o]}">${INITIAL[o]}</i>` : "");
+const who = (o) => (INITIAL[o] ? `<i class="who o-${{ francesco: "f", alice: "a", casa: "c" }[o]}" title="${{ francesco: "Francesco", alice: "Alice", casa: "Comune" }[o]}">${INITIAL[o]}</i>` : "");
 /** Variante con nome intero (visibile da desktop, solo iniziale su telefono). */
 const whoName = (o) => (INITIAL[o] ? `<i class="who wn o-${{ francesco: "f", alice: "a", casa: "c" }[o]}"><b>${INITIAL[o]}</b><span>${{ francesco: "rancesco", alice: "lice", casa: "asa" }[o]}</span></i>` : "");
-const NAME = { francesco: "Francesco", alice: "Alice", casa: "Casa" };
+const NAME = { francesco: "Francesco", alice: "Alice", casa: "Comune" };
 const state = { canConfirm: false, selfKey: "", view: localStorage.getItem("view") || "grid", tab: "week", offset: 0, dayOff: 0, theme: localStorage.getItem("theme") || "auto", open: new Set(), me: localStorage.getItem("me") || "", week: null, alerts: [], news: [], props: null, cal: [], dismissed: [], openGroups: new Set(), rsvOpen: false };
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
 /** Giorni mostrati nella griglia (3 o 7); su telefono parte da 3 come Google Calendar. */
@@ -57,6 +57,7 @@ function lanes(day) {
   // Ora di inizio e di fine sempre in vista; se la barra e' stretta resta solo l'inizio, se strettissima il dettaglio e' nel tooltip.
   const label = (e, w) => { const [s0, s1] = e.time.split("-"); const short = (t) => t.replace(/^0/, "").replace(":00", ""); return w >= 16 ? `${s0}–${s1} ${e.title}` : w >= 9 ? `${s0}–${s1}` : w >= 5 ? `${short(s0)}–${short(s1)}` : w >= 3 ? short(s0) : ""; };
   const lane = (k) => {
+    if (!byLane[k].length) return ""; // corsie vuote non si mostrano: tutte le righe visibili hanno la stessa altezza
     const rowsEnd = []; // fine dell'ultima barra su ogni riga
     const bars = byLane[k].sort((a, b) => a.l - b.l).map((b) => {
       let row = rowsEnd.findIndex((end) => end <= b.l + 0.01);
@@ -67,7 +68,7 @@ function lanes(day) {
     }).join("");
     return `<div class="lane ${k}" style="height:${Math.max(rowsEnd.length, 1) * 26 - 2}px">${bars}</div>`;
   };
-  return `<div class="strip" aria-hidden="true">${lane("f")}${lane("a")}${lane("c")}</div>`;
+  return `<div class="strip" aria-hidden="true">${lane("f") + lane("a") + lane("c") || '<div class="lane none"></div>'}</div>`;
 }
 
 /** Elementi grafici al posto delle frasi: chip colorato (persona, titolo, ora) e icona di sovrapposizione. */
@@ -91,7 +92,7 @@ const rsvList = (ok, day) => ok.length ? `<details class="gone rsv"${state.rsvOp
   `<div class="gone-row"><b class="d">${day(c.date)}</b><span class="pair">${stack(c.casa)}${CLASH_ICON}${stack(c.personal)}${c.note ? `<span class="rn">${esc(c.note)}</span>` : ""}</span>${c.by ? who(c.by) : ""}${state.canConfirm ? `<button class="cfm" data-unrsv="${c.rows.map((r) => r.join(",")).join(";")}" title="Annulla" aria-label="Annulla gestito">${UNDO}</button>` : ""}</div>`).join("")}</details>` : "";
 const clashRow = (list) => `<div class="chips">${CLASH_ICON}${list.map(chip).join("")}</div>`;
 
-/** Conflitti: un impegno di Casa che si sovrappone a uno personale (Francesco o Alice). Marca gli eventi (_conf) e restituisce l'elenco per l'avviso.
+/** Conflitti: un impegno del Comune che si sovrappone a uno personale (Francesco o Alice). Marca gli eventi (_conf) e restituisce l'elenco per l'avviso.
  *  Le coppie segnate come gestite (w.resolved, per chiave indipendente dalla copia) non contano: gli eventi hanno solo il segno neutro (_ok). */
 function markConflicts(w) {
   const out = [], ok = [], R = w.resolved || {};
@@ -143,7 +144,7 @@ function renderWeek() {
   $("subtitle").textContent = `${first.getDate()}–${last.toLocaleDateString("it-IT", { day: "numeric", month: "long" })}`;
   const confl = markConflicts(w);
   const day = (iso) => cap(new Date(iso + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric" }));
-  const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th>Casa</th><th></th><th>Personale</th>${state.canConfirm ? "<th></th>" : ""}</tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td>${stack(c.casa)}</td><td>${CLASH_ICON}</td><td>${stack(c.personal)}</td>${state.canConfirm ? `<td class="act">${rsvCtl(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
+  const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th>Comune</th><th></th><th>Personale</th>${state.canConfirm ? "<th></th>" : ""}</tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td>${stack(c.casa)}</td><td>${CLASH_ICON}</td><td>${stack(c.personal)}</td>${state.canConfirm ? `<td class="act">${rsvCtl(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
   const alerts = conflictCards + rsvList(confl.ok, day) + (atStart() ? state.alerts.map((a) => `<div class="card alert"><div class="et">Attenzione</div><b>${cap(a.weekday)} ${new Date(a.date + "T12:00").getDate()}</b>: siete entrambi impegnati alle ${a.hours.map((h) => h + ":00").join(" e alle ")}</div>`).join("") : "");
   const spanCtl = isMobile() && state.view === "grid" ? `<div class="seg" role="group" aria-label="Giorni">${[3, 7].map((k) => `<button data-span="${k}" aria-pressed="${gridSpan() === k}">${k}</button>`).join("")}</div>` : "";
   const toggle = `<div class="me"><div class="seg" role="group" aria-label="Vista">${[["grid", "Griglia"], ["list", "Elenco"]].map(([k, l]) => `<button data-view="${k}" aria-pressed="${state.view === k}">${l}</button>`).join("")}</div>${spanCtl}${legendHtml()}</div>`;
