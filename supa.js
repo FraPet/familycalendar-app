@@ -463,4 +463,13 @@ SUPA.savePrefs = async (p) => {
   const { error } = await sb.from("notification_prefs").upsert(row, { onConflict: "member_id" });
   if (error) throw new Error(error.message);
 };
+/** Storico dei messaggi dell'InBox ricevuti da questa persona (programmi e «Puoi sostituire»): le legge solo il destinatario. */
+SUPA.history = async () => {
+  await SUPA.ready;
+  if (!SUPA.session) return [];
+  const { data, error } = await sb.from("notifications").select("id,kind,title,body,deliver_at,status")
+    .in("kind", ["inbox_day", "inbox_week", "swap"]).lte("deliver_at", new Date().toISOString()).order("deliver_at", { ascending: false }).limit(60);
+  if (error) throw new Error(error.message);
+  return data || [];
+};
 window.SUPA = SUPA;

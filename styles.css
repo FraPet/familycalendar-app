@@ -820,3 +820,25 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
 .fm-avrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -4px 0 10px 46px; }
 .fm-avrow .fm-slotlet { display: inline-flex; align-items: center; gap: 6px; }
 .fm-tag.away { cursor: pointer; background: none; border: 1px solid var(--ink); font: 700 13px var(--font); color: var(--ink); display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; }
+
+/* mini-calendario dei turni (settimana tipo) */
+.fm-vseg { margin: 0 0 10px; }
+.fm-mcal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--ink); margin-bottom: 14px; }
+.fm-mcd { display: flex; flex-direction: column; gap: 4px; padding: 4px; min-height: 64px; border-left: 1px solid var(--line); }
+.fm-mcd:first-child { border-left: 0; } .fm-mcd.we { background: var(--soft); }
+.fm-mch { font: 800 12px var(--font); letter-spacing: .1em; color: var(--dim); text-align: center; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+.fm-mc { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; justify-content: center; padding: 3px 2px; background: var(--panel); border: 1px solid var(--ink); color: var(--ink); font: inherit; cursor: pointer; }
+.fm-mc b { font: 800 12px var(--font); font-variant-numeric: tabular-nums; }
+.fm-mc.bad { border-color: var(--red); }
+.fm-mcl { flex: 0 0 8px; height: 1px; background: var(--ink); }
+.fm-mce { text-align: center; color: var(--dim); }
+@media (max-width: 700px) { .fm-mcal { overflow-x: auto; grid-template-columns: repeat(7, minmax(78px, 1fr)); } }
+
+/* storico dei messaggi */
+.ib-tab.k-hist { --k: var(--ink); }
+.ib-hm { max-width: 760px; margin-bottom: 12px; border: 1px solid var(--ink); border-top: 4px solid var(--k); background: var(--panel); }
+.ib-hm.k-day { --k: var(--accent); } .ib-hm.k-week { --k: var(--c); } .ib-hm.k-swap { --k: var(--sv); }
+.ib-hm header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+.ib-hm .ib-ic { border-color: var(--k); color: var(--k); }
+.ib-hm b { font: 800 16px var(--font); } .ib-hm small { margin-left: auto; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.ib-hb { padding: 0 12px 10px 54px; font: 500 14px/1.5 var(--font); }

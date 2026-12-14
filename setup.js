@@ -13,6 +13,7 @@
   const x = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const SV = (d, w = 18) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">${d}</svg>`;
   const IC = {
+    list: SV('<path d="M4 6h16M4 12h16M4 18h16"/>'),
     work: SV('<path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16"/>', 16),
     away: SV('<path d="M3 12l18-8-7 17-3-7z"/>', 16),
     home: SV('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'),
@@ -323,7 +324,24 @@
     if (!ch.length) return `<span class="fm-tag bad" title="Nessuno">${IC.close}</span>`;
     return `<span class="fm-chain">${ch.map((a, i) => (i ? IC.next : "") + (a.member_id ? whoM(mem(a.member_id), i === 0) : whoS(sup(a.support_id), i === 0))).join("")}</span>`;
   }
+  /** Mini-calendario della settimana tipo: una colonna per giorno, i turni in ordine d'ora con figlio, tipo e responsabile principale. */
+  const slotView = () => (localStorage.getItem("fmSlots") === "list" ? "list" : "cal");
+  function slotsCal() {
+    const slots = F.d.critical_slots.slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const col = (i) => slots.filter((s) => (s.weekdays || []).includes(i + 1)).map((s) => {
+      const first = chainOf(s.id)[0], r = first ? (first.member_id ? whoM(mem(first.member_id)) : whoS(sup(first.support_id))) : `<i class="fm-x" title="Nessuno">${IC.close}</i>`;
+      const [kl, ki] = SLOT_KIND[s.kind] || SLOT_KIND.other;
+      return `<button type="button" class="fm-mc${first ? "" : " bad"}" data-fa="edit" data-k="slots" data-id="${s.id}" title="${x(kl + " " + t5(s.at) + (s.location ? " · " + s.location : ""))}">${ki}<b>${t5(s.at)}</b>${whoM(mem(s.child_id))}<span class="fm-mcl"></span>${r}</button>`;
+    }).join("") || '<span class="fm-mce">—</span>';
+    return `<div class="fm-mcal" role="table" aria-label="Turni della settimana">${DAYS.map((d, i) => `<div class="fm-mcd${i > 4 ? " we" : ""}"><span class="fm-mch">${d}</span>${col(i)}</div>`).join("")}</div>`;
+  }
+  const slotSeg = () => `<div class="mseg fm-vseg" role="group" aria-label="Vista turni">${[["cal", IC.cal, "Calendario"], ["list", IC.list, "Elenco"]].map(([k, ic, l]) => `<button type="button" data-fa="slotview" data-v="${k}" aria-pressed="${slotView() === k}" title="${l}" aria-label="${l}">${ic}</button>`).join("")}</div>`;
   function secSlots() {
+    if (slotView() === "cal" && F.d.critical_slots.length) return uncoveredHtml() + slotSeg() + slotsCal() + slotsExtra();
+    return uncoveredHtml() + (F.d.critical_slots.length ? slotSeg() : "") + slotsList();
+  }
+  function slotsExtra() { return slotsList(true); }
+  function slotsList(onlyEx) {
     const vs = (id) => F.d.vehicles.find((v) => v.id === id);
     const rows = F.d.critical_slots.slice().sort((a, b) => String(a.at).localeCompare(String(b.at))).map((s) => {
       const [kl, ki] = SLOT_KIND[s.kind] || SLOT_KIND.other;
@@ -335,7 +353,7 @@
     const slotName = (id) => { const s = F.d.critical_slots.find((z) => z.id === id); if (!s) return ""; const k = mem(s.child_id); return `${whoM(k)}${tag((SLOT_KIND[s.kind] || SLOT_KIND.other)[1], t5(s.at))}`; };
     const exHtml = `<div class="fm-sub"><span class="fm-subh">${IC.ban}<b>Senza turno</b><em>${ex.length}</em>${isAdult() ? `<button class="cfm" data-fa="add" data-k="except" aria-label="Aggiungi giorni senza turno">${IC.plus}</button>` : ""}</span>
       ${ex.map((e) => `<div class="fm-row">${tag(IC.cal, range(e.starts_on, e.ends_on))}${tag("", REASON[e.reason] || "")}${e.slot_id ? slotName(e.slot_id) : tag(IC.slot, "Tutti")}<span class="fm-name">${e.note ? `<small>${x(e.note)}</small>` : ""}</span>${editBtn("except", e.id)}</div>`).join("")}</div>`;
-    return uncoveredHtml() + rows + (rows || ex.length ? exHtml : "");
+    return (onlyEx ? "" : rows) + (rows || ex.length ? exHtml : "");
   }
   /** Quanti turni dei prossimi 7 giorni non sono coperti (stesso motore del calendario). */
   function uncoveredHtml() {
@@ -678,6 +696,7 @@
     const a = b.dataset.fa;
     if (a === "mode") { F.mode = b.dataset.v; if (F.mode === "wizard" && F.step >= SECTIONS.length) F.step = 0; return F.render(); }
     if (a === "step") { const n = +b.dataset.v; if (n >= 0 && n < SECTIONS.length) { F.step = n; F.mode = "wizard"; } F.render(); return window.scrollTo(0, 0); }
+    if (a === "slotview") { localStorage.setItem("fmSlots", b.dataset.v); return F.render(); }
     if (a === "add") return FORMS[b.dataset.k](null);
     if (a === "edit") return FORMS[b.dataset.k](b.dataset.id);
     if (a === "slotfrom") return slotFromRoutine(b.dataset.id);

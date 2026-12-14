@@ -463,15 +463,16 @@ async function loadInbox() {
   state.inbox = [{ kind: "day", title: nd === 1 ? "Programma di oggi" : `Programma dei prossimi ${nd} giorni`, from: tom, days: d.days, ...mineOf(d) }, { kind: "week", title: "Programma della settimana", from: wk, days: w.days, ...mineOf(w) }];
 }
 const unreadInbox = () => (state.inbox ? state.inbox.filter((m) => !readBox().has(inboxKey(m))).length : 0);
-const inboxTab = () => ["week", "news"].includes(localStorage.getItem("inboxTab")) ? localStorage.getItem("inboxTab") : "day";
+const inboxTab = () => ["week", "news", "hist"].includes(localStorage.getItem("inboxTab")) ? localStorage.getItem("inboxTab") : "day";
 /** Barra a icone dell'InBox: giorni successivi, settimana, novita' (con il numero di quelle non lette). */
 function inboxBar(cur) {
   const R = readBox(), un = unreadNews().length, inb = state.inbox || [];
   const t = (k, ic, lab, extra) => `<button type="button" class="ib-tab k-${k}" data-ibtab="${k}" aria-pressed="${k === cur}" title="${lab}" aria-label="${lab}">${ic}<span>${lab}</span>${extra}</button>`;
   const dot = (k) => { const m = inb.find((x) => x.kind === k); return m && !R.has(inboxKey(m)) && k !== cur ? '<i class="ib-dot"></i>' : ""; };
-  return `<div class="ib-tabs" role="group" aria-label="InBox">${t("day", IC_DAY, "Giorni", dot("day"))}${t("week", IC_WEEK, "Settimana", dot("week"))}${t("news", IC_BELL, "Novità", un ? `<em>${un}</em>` : "")}</div>`;
+  return `<div class="ib-tabs" role="group" aria-label="InBox">${t("day", IC_DAY, "Giorni", dot("day"))}${t("week", IC_WEEK, "Settimana", dot("week"))}${t("news", IC_BELL, "Novità", un ? `<em>${un}</em>` : "")}${t("hist", IC_HIST, "Storico", "")}</div>`;
 }
 function wireInboxTabs() { $("view").querySelectorAll("[data-ibtab]").forEach((b) => b.addEventListener("click", () => { localStorage.setItem("inboxTab", b.dataset.ibtab); renderInbox(); })); }
+const IC_HIST = SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', 20);
 const IC_BELL = SVG('<path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>', 20);
 /** Striscia vistosa in cima a Giorni e Settimana: cosa e' stato aggiunto, spostato o cancellato dopo l'ultimo riepilogo. */
 function newsStrip() {
@@ -487,9 +488,23 @@ function markInboxRead(m) {
   const r = readBox(); if (r.has(inboxKey(m))) return;
   r.add(inboxKey(m)); localStorage.setItem("inboxRead", JSON.stringify([...r].slice(-100)));
 }
+/** Storico: i messaggi gia' arrivati (programma dei giorni, della settimana, «Puoi sostituire»), dal piu' recente. */
+async function renderHistory() {
+  $("title").textContent = "InBox"; $("subtitle").textContent = "";
+  $("view").innerHTML = `<div class="ib-bar">${inboxBar("hist")}</div><div class="empty"><b>…</b></div>`; wireInboxTabs();
+  let list;
+  try { list = await SUPA.history(); } catch (e) { if (state.tab === "inbox" && inboxTab() === "hist") $("view").innerHTML = `<div class="ib-bar">${inboxBar("hist")}</div><div class="empty"><b>Non disponibile</b>${esc(e.message === "LOGIN" ? "Accedi per vedere lo storico." : "Riprova tra poco.")}</div>`, wireInboxTabs(); return; }
+  if (state.tab !== "inbox" || inboxTab() !== "hist") return;
+  const K = { inbox_day: ["day", IC_DAY], inbox_week: ["week", IC_WEEK], swap: ["swap", IC_COIN] };
+  const when = (t) => { const d = new Date(t); return `${cap(d.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" }).replace(".", ""))} ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}`; };
+  const cards = list.map((n) => { const [k, ic] = K[n.kind] || ["day", IC_DAY]; return `<article class="ib-hm k-${k}"><header><span class="ib-ic">${ic}</span><b>${esc(n.title)}</b><small>${esc(when(n.deliver_at))}</small></header><div class="ib-hb">${esc(n.body).replace(/\n/g, "<br>")}</div></article>`; }).join("");
+  $("view").innerHTML = `<div class="ib-bar">${inboxBar("hist")}</div>${cards || '<div class="empty"><b>Nessun messaggio</b>Qui compaiono i programmi e gli avvisi già ricevuti.</div>'}`;
+  wireInboxTabs();
+}
 async function renderInbox() {
   $("title").textContent = "InBox"; $("subtitle").textContent = "";
   if (inboxTab() === "news") return renderNews();
+  if (inboxTab() === "hist") return renderHistory();
   if (!state.inbox) { $("view").innerHTML = '<div class="empty"><b>…</b></div>'; try { await loadInbox(); } catch (e) { if (state.tab === "inbox") $("view").innerHTML = `<div class="empty"><b>Non disponibile</b>${esc(e.message === "LOGIN" ? "Accedi per vedere i messaggi." : "Riprova tra poco.")}</div>`; return; } }
   if (state.tab !== "inbox") return;
   const cur = inboxTab(), m = state.inbox.find((x) => x.kind === cur);
