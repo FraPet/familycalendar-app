@@ -15,7 +15,7 @@
   const IC = {
     list: SV('<path d="M4 6h16M4 12h16M4 18h16"/>'),
     work: SV('<path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16"/>', 16),
-    away: SV('<rect x="5" y="7" width="14" height="13"/><path d="M9 7V4h6v3M9 7v13M15 7v13"/>', 16),
+    away: SV('<rect x="5" y="8" width="14" height="10"/><path d="M10 8V5h4v3M8 18v2M16 18v2"/>', 16),
     home: SV('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'),
     people: SV('<circle cx="8" cy="8" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M2 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M15 20v-1.5a4 4 0 0 1 4-4h1"/>'),
     support: SV('<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>'),
@@ -56,7 +56,7 @@
 
   const COVT = () => (window.COVERAGE ? COVERAGE.COVERAGE_TEXT : { ui: { example: "Esempio" } });
   const F = { st: "idle", demo: localStorage.getItem("famDemoOn") === "1", mode: "all", step: 0, d: null, err: "" };
-  const empty = () => ({ family: null, me: null, members: [], calendars: [], ...Object.fromEntries(TABLES.map((t) => [t, []])) });
+  const empty = () => ({ family: null, me: null, members: [], calendars: [], member_work_hours: [], member_unavailability: [], member_work_overrides: [], ...Object.fromEntries(TABLES.map((t) => [t, []])) });
   const byCreated = (a, b) => String(a.created_at || "").localeCompare(String(b.created_at || ""));
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "x" + Date.now() + Math.random().toString(16).slice(2));
 
@@ -76,15 +76,16 @@
       const res = await Promise.all([sb.from("members").select("id,name,role,color,user_id,email,created_at"),
         sb.from("calendars").select("id,name,display_name,owner_member_id,kind,created_at"), ...TABLES.map((t) => sb.from(t).select("*")),
         sb.from("families").select("timezone").eq("id", row.family_id), sb.from("slot_substitutions").select("*"), sb.from("slot_forcings").select("*"),
-        sb.from("member_work_hours").select("*"), sb.from("member_unavailability").select("*")]);
+        sb.from("member_work_hours").select("*"), sb.from("member_unavailability").select("*"), sb.from("member_work_overrides").select("*")]);
       d.members = must(res[0]); d.calendars = must(res[1]);
       TABLES.forEach((t, i) => { d[t] = must(res[i + 2]); });
-      const [tz, subs, forc, wh, un] = res.slice(TABLES.length + 2);
+      const [tz, subs, forc, wh, un, wo] = res.slice(TABLES.length + 2);
       d.timezone = (!tz.error && tz.data[0] && tz.data[0].timezone) || "Europe/Rome";
       d.slot_substitutions = subs.error ? null : subs.data; // null = migrazione 0016 non ancora online
       d.slot_forcings = forc.error ? null : forc.data; // null = migrazione 0017 non ancora online
       d.member_work_hours = wh.error ? null : wh.data; // null = migrazione 0019 non ancora online
       d.member_unavailability = un.error ? null : un.data;
+      d.member_work_overrides = wo.error ? null : wo.data; // null = migrazione 0020 non ancora online
       // stato degli inviti (solo gli adulti li leggono; senza la migrazione 0014 resta null)
       const inv = await sb.from("member_invites").select("member_id,status,expires_at").eq("status", "pending");
       d.member_invites = inv.error ? null : inv.data;
@@ -141,15 +142,15 @@
       this.put(d);
       return d;
     },
-    async load() { return { st: "ok", d: this.get() || await this.seed() }; },
-    mut(fn) { const d = this.get() || empty(); const r = fn(d); this.put(d); return r; },
+    async load() { const d = this.get() || await this.seed(); for (const t of ["member_work_hours", "member_unavailability", "member_work_overrides"]) d[t] = d[t] || []; return { st: "ok", d }; }, // dati salvati prima della 0019: tabelle nuove vuote
+    mut(fn) { const d = this.get() || empty(); for (const t of ["member_work_hours", "member_unavailability", "member_work_overrides"]) d[t] = d[t] || []; const r = fn(d); this.put(d); return r; },
     async ins(t, row) { return this.mut((d) => { const r = { id: uuid(), created_at: new Date().toISOString(), ...row }; (d[t] = d[t] || []).push(r); return r; }); },
-    async upd(t, id, patch) { this.mut((d) => { const r = d[t].find((z) => z.id === id); if (r) Object.assign(r, patch); }); },
+    async upd(t, id, patch) { this.mut((d) => { const r = (d[t] || []).find((z) => z.id === id); if (r) Object.assign(r, patch); }); },
     async del(t, id) {
       this.mut((d) => {
-        d[t] = d[t].filter((z) => z.id !== id);
+        d[t] = (d[t] || []).filter((z) => z.id !== id);
         const drop = (tb, f) => { d[tb] = d[tb].filter((z) => !f(z)); };
-        if (t === "members") { drop("routines", (z) => z.child_id === id); drop("critical_slots", (z) => z.child_id === id); drop("slot_assignees", (z) => z.member_id === id); }
+        if (t === "members") { drop("member_work_hours", (z) => z.member_id === id); drop("member_unavailability", (z) => z.member_id === id); drop("member_work_overrides", (z) => z.member_id === id); drop("routines", (z) => z.child_id === id); drop("critical_slots", (z) => z.child_id === id); drop("slot_assignees", (z) => z.member_id === id); }
         if (t === "support_people") { drop("support_availability", (z) => z.support_id === id); drop("slot_assignees", (z) => z.support_id === id); }
         if (t === "critical_slots") { drop("slot_assignees", (z) => z.slot_id === id); drop("slot_exceptions", (z) => z.slot_id === id); }
         if (t === "vehicles") d.critical_slots.forEach((z) => { if (z.vehicle_id === id) z.vehicle_id = null; });
@@ -158,7 +159,7 @@
         drop("slot_assignees", (z) => !live.has(z.slot_id));
       });
     },
-    async delWhere(t, col, v) { this.mut((d) => { d[t] = d[t].filter((z) => z[col] !== v); }); },
+    async delWhere(t, col, v) { this.mut((d) => { d[t] = (d[t] || []).filter((z) => z[col] !== v); }); },
     async setAssignees(slot, list) {
       this.mut((d) => {
         d.slot_assignees = d.slot_assignees.filter((z) => z.slot_id !== slot)
@@ -597,6 +598,22 @@
       }, u ? () => api().del("member_unavailability", u.id) : null,
       (v) => need(v.from && v.to && v.to >= v.from, "Date?") || need(!v.ft === !v.tt, "Dalle e alle insieme") || need(!v.ft || v.tt > v.ft, "Orario?"));
     },
+    /** Variazione dell'orario di lavoro per UN giorno: id = "memberId|YYYY-MM-DD". */
+    day(id) {
+      const [mid, date] = String(id).split("|"), m = mem(mid); if (!m || !date) return;
+      const o = (F.d.member_work_overrides || []).find((z) => z.member_id === mid && z.on_date === date);
+      const std = (F.d.member_work_hours || []).filter((w) => w.member_id === mid);
+      const spec = [{ k: "free", type: "seg", label: "Quel giorno", value: o && o.starts ? "no" : "si", opts: [["si", "Libero"], ["no", "Orario diverso"]] },
+        { k: "st", type: "time", label: "Al lavoro dalle", value: o && o.starts ? t5(o.starts) : "" },
+        { k: "en", type: "time", label: "Alle", value: o && o.ends ? t5(o.ends) : "" },
+        { k: "note", type: "text", label: "Nota", value: o ? o.note || "" : "", max: 120, ph: "permesso, smart working…" }];
+      openForm(`${m.name}: lavoro del ${date.split("-").reverse().join("/")}`, IC.work, spec, async (v) => {
+        const row = { starts: v.free === "si" ? null : v.st, ends: v.free === "si" ? null : v.en, note: v.note };
+        if (o) return api().upd("member_work_overrides", o.id, row);
+        await api().ins("member_work_overrides", { ...row, member_id: m.id, family_id: fam(), on_date: date });
+      }, o ? () => api().del("member_work_overrides", o.id) : null,
+      (v) => need(v.free === "si" || (v.st && v.en && v.en > v.st), "Orario?"));
+    },
     support(id) {
       const s = id ? sup(id) : null;
       const spec = [{ k: "name", type: "text", label: "Nome", value: s ? s.name : "", req: true, max: 40 },
@@ -805,10 +822,12 @@
       await F.reload();
       return made.id;
     },
+    /** Apre il form della variazione di un giorno (solo adulti, con la 0020 online). */
+    editDay(memberId, date) { if (isAdult() && (F.demo || F.d.member_work_overrides !== null)) FORMS.day(memberId + "|" + date); },
     /** Orari di lavoro e periodi «fuori» per la griglia della settimana (null se i dati non sono pronti). */
     availability() {
       const d = F.d; if (!d || F.st !== "ok") return null;
-      return { work: d.member_work_hours || [], away: d.member_unavailability || [], key: (typeof SUPA !== "undefined" && SUPA.people) || {} };
+      return { work: d.member_work_hours || [], away: d.member_unavailability || [], over: d.member_work_overrides || [], key: (typeof SUPA !== "undefined" && SUPA.people) || {} };
     },
     /** Dati per il motore di copertura (coverage.js) senza gli eventi, o null se la famiglia non ha turni (la riga
      *  «Copertura» non compare). In Anteprima i dati sono quelli del dispositivo. `force` rilegge. */
@@ -823,6 +842,7 @@
         input: {
           timezone: d.timezone || "Europe/Rome",
           members: d.members.map((m) => ({ id: m.id, name: m.name, role: m.role, workHours: (d.member_work_hours || []).filter((w) => w.member_id === m.id).map((w) => ({ weekdays: w.weekdays, starts: hh(w.starts), ends: hh(w.ends), label: w.label || "" })) })),
+          workOverrides: (d.member_work_overrides || []).map((o) => ({ memberId: o.member_id, date: o.on_date, starts: o.starts ? hh(o.starts) : null, ends: o.ends ? hh(o.ends) : null, note: o.note || "" })),
           unavailability: (d.member_unavailability || []).map((u) => ({ memberId: u.member_id, from: u.from_date, to: u.to_date, fromTime: u.from_time ? hh(u.from_time) : null, toTime: u.to_time ? hh(u.to_time) : null, note: u.note || "" })),
           routines: d.routines.map((r) => ({ id: r.id, starts: hh(r.starts), ends: hh(r.ends) })),
           support: d.support_people.map((p) => ({ id: p.id, name: p.name, kind: p.kind, availability: availOf(p.id).map((a) => ({ weekdays: a.weekdays, starts: hh(a.starts), ends: hh(a.ends) })) })),

@@ -859,3 +859,34 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
 [data-reg] { cursor: pointer; }
 /* colonne strette: i turni sull'ora diventano compatti e non coprono il titolo degli eventi */
 @container (max-width: 360px) { .covpin .cov > svg { display: none; } .covpin .cov { padding-left: 4px; gap: 4px; } }
+
+.ctab td.cdel { white-space: nowrap; } .ctab td.cdel .cs { display: inline-flex; vertical-align: middle; } .ctab td.cdel .cfm { margin-left: 6px; vertical-align: middle; }
+
+/* tutto il giorno: barre che attraversano i giorni */
+.gallrow { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); align-content: start; row-gap: 2px; padding: 4px 0; min-height: 28px; border-bottom: 1px solid var(--ink); }
+.gallrow .gc { border-left: 1px solid var(--line); }
+.gallrow > span { margin: 0 3px; font-size: 12px; padding: 1px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--panel); border: 1px solid color-mix(in srgb, var(--ink) 55%, transparent); border-left: 6px solid var(--o); color: var(--ink); z-index: 1; }
+.gallrow > span.multi { background: color-mix(in srgb, var(--o) 22%, var(--panel)); font-weight: 600; }
+.gallrow > .away { display: flex; align-items: center; gap: 5px; }
+.gallrow > .away b { font: 700 12px var(--font); overflow: hidden; text-overflow: ellipsis; }
+/* ombreggiatura al posto delle strisce */
+.gcol .wk, .gcol .aw { left: 0; right: 0; width: auto; border: 0; background: none; }
+.gcol .wk { background: color-mix(in srgb, var(--o) 13%, transparent); }
+.gcol .aw { background: color-mix(in srgb, var(--o) 24%, transparent); }
+.sw.wk { background: color-mix(in srgb, var(--ink) 16%, transparent); border: 1px solid var(--ink); box-sizing: border-box; }
+/* le tinte stanno affiancate (Francesco a sinistra, Alice a destra), cosi' non si mescolano in viola */
+.gcol .wk, .gcol .aw { width: 50%; }
+.gcol .wk.o-f, .gcol .aw.o-f { left: 0; right: auto; }
+.gcol .wk.o-a, .gcol .aw.o-a { left: 50%; right: auto; }
+/* etichetta all'inizio della tinta: sta sopra eventi e turni (la tinta resta sotto) */
+.gcol .wk, .gcol .aw { z-index: auto; pointer-events: none; }
+.gcol .wk b, .gcol .aw b { position: absolute; top: 0; left: 0; max-width: 100%; z-index: 8; padding: 0 5px; font: 700 11px/16px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); background: color-mix(in srgb, var(--o) 38%, var(--panel)); border: 1px solid var(--o); border-top: 0; }
+
+/* hover personalizzato (tip.js): bordo 1px, nessuna ombra */
+#tip { position: fixed; z-index: 100; max-width: 280px; padding: 4px 9px; background: var(--panel); color: var(--ink); border: 1px solid var(--ink); font: 500 13px/1.35 var(--font); pointer-events: none; white-space: normal; overflow-wrap: anywhere; }
+#tip[hidden] { display: none; }
+/* etichetta riquadrata: bordo completo nel colore della persona, staccata dal margine della tinta */
+.gcol .wk b, .gcol .aw b { top: 3px; left: 3px; max-width: calc(100% - 6px); padding: 1px 6px; font: 700 11px/14px var(--font); background: var(--panel); border: 1px solid var(--o); border-left-width: 4px; }
+
+.gcol .wk b[data-wo] { pointer-events: auto; cursor: pointer; }
+.gcol .wk.free { background: none; }

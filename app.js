@@ -218,10 +218,10 @@ function renderWeek() {
   $("today").hidden = atStart();
   const confl = markConflicts(w);
   const day = (iso) => cap(new Date(iso + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric" }));
-  const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th></th><th></th><th></th>${state.canConfirm ? "<th></th>" : ""}</tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td>${stack(c.casa)}</td><td>${CLASH_ICON}</td><td>${stack(c.personal)}</td>${state.canConfirm ? `<td class="act">${rsvCtl(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
+  const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th></th><th></th><th></th>${state.canConfirm ? "<th></th>" : ""}</tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td class="cdel">${stack(c.casa)}${delCtl(c.casa.id)}</td><td>${CLASH_ICON}</td><td class="cdel">${stack(c.personal)}${delCtl(c.personal.id)}</td>${state.canConfirm ? `<td class="act">${rsvCtl(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
   const alerts = conflictCards + rsvList(confl.ok, day) + (atStart() ? state.alerts.map((a) => `<div class="card alert"><div class="et">Attenzione</div><b>${cap(a.weekday)} ${new Date(a.date + "T12:00").getDate()}</b>: siete entrambi impegnati alle ${a.hours.map((h) => String(h).padStart(2, "0") + ":00").join(" e alle ")}</div>`).join("") : "");
   const cov = coverageOf(w);
-  const toggle = `<div class="me">${viewSeg("vseg")}${cov ? covCtl() : ""}${legendHtml()}</div>`;
+  const toggle = `<div class="me">${viewSeg("vseg")}${cov ? covCtl() : ""}${workCtl()}${legendHtml()}</div>`;
   document.querySelector("main").classList.toggle("wide", state.view === "grid");
   $("view").innerHTML = alerts + toggle + (state.view === "grid" ? gridWeek(w, cov) : w.days.map((d) => dayCard(d, cov && cov[d.date])).join(""));
   if (state.view === "grid") scrollToNow();
@@ -263,15 +263,24 @@ function layoutDay(events) {
 }
 
 /** Fasce di lavoro e periodi «fuori» (da Famiglia) di una data, per persona. */
-const SUITCASE = SVG('<rect x="5" y="7" width="14" height="13"/><path d="M9 7V4h6v3M9 7v13M15 7v13"/>', 13);
+const SUITCASE = SVG('<rect x="5" y="8" width="14" height="10"/><path d="M10 8V5h4v3M8 18v2M16 18v2"/>', 13);
 function availOn(date) {
   const out = { work: [], away: [] }, A = window.FAM && FAM.availability ? FAM.availability() : null;
   if (!A) return out;
   const wd = new Date(date + "T12:00").getDay() || 7, mn = (t) => { const [h, m] = String(t).slice(0, 5).split(":").map(Number); return h * 60 + m; };
-  for (const x of A.work) { const o = A.key[x.member_id]; if (OWN[o] && o !== "casa" && !state.hideOwner.has(o) && (x.weekdays || []).includes(wd)) out.work.push({ o, s: mn(x.starts), e: mn(x.ends), note: x.label || "" }); }
+  const inv = {}; for (const [mid, o] of Object.entries(A.key || {})) inv[o] = mid;
+  for (const o of ["francesco", "alice"]) {
+    if (!OWN[o] || state.hideOwner.has(o)) continue;
+    const ov = (A.over || []).find((z) => z.member_id === inv[o] && z.on_date === date), mid = inv[o];
+    if (ov) { if (ov.starts) out.work.push({ o, mid, date, s: mn(ov.starts), e: mn(ov.ends), note: ov.note || "orario del giorno", ex: true }); else out.work.push({ o, mid, date, s: 0, e: 0, note: ov.note || "libero", ex: true, free: true }); continue; }
+    for (const x of A.work) if (A.key[x.member_id] === o && (x.weekdays || []).includes(wd)) out.work.push({ o, mid, date, s: mn(x.starts), e: mn(x.ends), note: x.label || "" });
+  }
   for (const x of A.away) { const o = A.key[x.member_id]; if (OWN[o] && o !== "casa" && !state.hideOwner.has(o) && date >= x.from_date && date <= x.to_date) out.away.push({ o, all: !x.from_time, s: x.from_time ? mn(x.from_time) : 0, e: x.to_time ? mn(x.to_time) : 1440, note: x.note || "" }); }
   return out;
 }
+const showWork = () => localStorage.getItem("showWork") !== "0";
+const IC_WORK = SVG('<path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16"/>', 18);
+const workCtl = () => `<div class="seg covseg" role="group" aria-label="Fasce di lavoro"><button type="button" data-showwork="1" aria-pressed="${showWork()}" title="Mostra o nascondi le fasce di lavoro e di assenza" aria-label="Fasce di lavoro">${IC_WORK}</button></div>`;
 const hm0 = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 function gridWeek(w, cov) {
   state.laid = {};
@@ -284,7 +293,18 @@ function gridWeek(w, cov) {
     const d = new Date(day.date + "T12:00");
     return `<div class="gh${day.today ? " today" : ""}"><span>${d.toLocaleDateString("it-IT", { weekday: "short" })}</span><b>${d.getDate()}</b></div>`;
   }).join("");
-  const alls = w.days.map((day) => `<div class="gall">${availOn(day.date).away.filter((x) => x.all).map((x) => `<span class="away o-${OWN[x.o]}" title="${esc(NAME[x.o] + " fuori" + (x.note ? ": " + x.note : ""))}">${SUITCASE}<b>${esc(x.note || "Fuori")}</b></span>`).join("")}${day.events.filter((e) => e.allDay).map((e) => `<span class="o-${OWN[e.owner]}" title="${esc(e.title)}">${esc(e.title)}</span>`).join("")}</div>`).join("");
+  // Riga «tutto il giorno»: un impegno di piu' giorni e' UNA barra che attraversa le colonne (titolo una volta sola); fuori casa come barra con la valigia.
+  const grp = new Map(), addG = (key, i, item) => { if (!grp.has(key)) grp.set(key, { item, days: [] }); grp.get(key).days.push(i); };
+  w.days.forEach((day, i) => {
+    for (const x of availOn(day.date).away.filter((z) => z.all)) addG("aw|" + x.o + "|" + x.note, i, { cls: `away o-${OWN[x.o]}`, title: `${NAME[x.o]} fuori${x.note ? ": " + x.note : ""}`, html: `${SUITCASE}<b>${esc(x.note || "Fuori")}</b>` });
+    for (const e of day.events.filter((z) => z.allDay)) addG("ev|" + (e.id || e.k || e.owner + e.title), i, { cls: `o-${OWN[e.owner]}`, title: e.title, html: esc(e.title) });
+  });
+  const runs = [];
+  for (const g of grp.values()) { let s = g.days[0], p = s; for (const d of [...g.days.slice(1), null]) { if (d !== null && d === p + 1) { p = d; continue; } runs.push({ s, len: p - s + 1, item: g.item }); s = d; p = d; } }
+  runs.sort((x, y) => x.s - y.s || y.len - x.len);
+  const lanes = []; for (const r of runs) { let l = lanes.findIndex((end) => end < r.s); if (l < 0) l = lanes.length; lanes[l] = r.s + r.len - 1; r.lane = l; }
+  const R = Math.max(lanes.length, 1);
+  const alls = `<div class="gallrow" style="--n:${n}">${w.days.map((d, k) => `<i class="gc" style="grid-column:${k + 1};grid-row:1 / span ${R}"></i>`).join("")}${runs.map((r) => `<span class="${r.item.cls}${r.len > 1 ? " multi" : ""}" style="grid-column:${r.s + 1} / span ${r.len};grid-row:${r.lane + 1}" title="${esc(r.item.title)}">${r.item.html}</span>`).join("")}</div>`;
   // Copertura in alto: una riga sotto «24h». Sull'ora: i turni stanno nella colonna, qui restano solo quelli fuori dalle 7-22.
   const top = (day) => ((cov && cov[day.date]) || []).filter((o) => covMode() === "top" || !covInRange(o));
   const covRow = cov && w.days.some((d) => top(d).length) ? `<div class="gcorner cov-l" title="${esc(CT().title)}">${SHIELD}</div>${w.days.map((day) => `<div class="gcov">${top(day).map((o) => covChip(o)).join("")}</div>`).join("")}` : "";
@@ -316,9 +336,9 @@ function gridWeek(w, cov) {
       below = y + chipTop + 24;
       return `<div class="covpin s-${o.status}" style="top:${y}px">${covChip(o, " pin").replace('class="cov ', `style="top:${chipTop}px" class="cov `)}</div>`;
     }).join("") : "";
-    // fasce sul bordo destro della colonna: una per persona (Francesco piu' esterna), a righe = al lavoro, tratteggiata piena = fuori
-    const av = availOn(day.date), slot = (o) => (o === "francesco" ? 0 : 1);
-    const band = (b, k) => { const s0 = Math.max(b.s, R0), e0 = Math.min(b.e, R1); return e0 <= s0 ? "" : `<i class="${k} o-${OWN[b.o]}" style="top:${((s0 - R0) / 60) * H}px;height:${((e0 - s0) / 60) * H}px;right:${slot(b.o) * 7}px" title="${esc(NAME[b.o] + (k === "wk" ? " al lavoro " : " fuori ") + hm0(b.s) + "–" + hm0(b.e) + (b.note ? " · " + b.note : ""))}"></i>`; };
+    // ombreggiatura: al lavoro = tinta leggera nel colore della persona, fuori = tinta piu' marcata (si nasconde dal pulsante in alto)
+    const av = showWork() ? availOn(day.date) : { work: [], away: [] };
+    const band = (b, k) => { const s0 = Math.max(b.s, R0), e0 = Math.min(b.e, R1); if (b.free) return `<i class="wk free o-${OWN[b.o]}" style="top:0;height:22px"><b data-wo="${b.mid}|${b.date}" title="${esc(NAME[b.o] + ' libero' + (b.note && b.note !== 'libero' ? ' · ' + b.note : ''))}">Libero ${esc(NAME[b.o])}</b></i>`; return e0 <= s0 ? "" : `<i class="${k} o-${OWN[b.o]}" style="top:${((s0 - R0) / 60) * H}px;height:${((e0 - s0) / 60) * H}px" title="${esc(NAME[b.o] + (k === "wk" ? " al lavoro " : " fuori ") + hm0(b.s) + "–" + hm0(b.e) + (b.note ? " · " + b.note : ""))}"><b${b.mid ? ` data-wo="${b.mid}|${b.date}"` : ""}>${esc((k === "wk" ? "Lavoro " : "Fuori ") + NAME[b.o])}</b></i>`; };
     const bands = av.work.map((b) => band(b, "wk")).join("") + av.away.map((b) => band(b, "aw")).join("");
     return `<div class="gcol${day.today ? " today" : ""}" style="height:${(22 - 7) * H}px">${bands}${evs}${pins}${now}</div>`;
   }).join("");
@@ -664,6 +684,8 @@ async function refreshAfterConfirm() {
 
 document.addEventListener("click", async (ev) => {
   // righe di Elenco e InBox: un tocco ovunque sulla riga apre il dettaglio, come nella griglia
+  const wo = ev.target.closest("[data-wo]");
+  if (wo && window.FAM && FAM.editDay) { const [mid, dt] = wo.dataset.wo.split("|"); return FAM.editDay(mid, dt); }
   const rg = ev.target.closest("[data-reg]");
   if (rg && !ev.target.closest("button, a, input, select, textarea, summary") && state.evReg && state.evReg[+rg.dataset.reg]) { const [e0, d0] = state.evReg[+rg.dataset.reg]; return showEvent(e0, d0); }
   const t = ev.target.closest("button");
@@ -704,6 +726,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (t.dataset.cov) return showCoverage(t.dataset.cov);
   if (t.dataset.covedit) return FAM.editSlot(t.dataset.covedit);
+  if (t.dataset.showwork) { localStorage.setItem("showWork", showWork() ? "0" : "1"); return render(); }
   if (t.dataset.covmode) { localStorage.setItem("covMode", t.dataset.covmode); return render(); }
   if (t.dataset.covforce !== undefined) {
     const [slotId, date, on] = t.dataset.covforce.split("|"), box = t.closest(".cov-force");
