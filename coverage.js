@@ -158,9 +158,10 @@ function absorbRoutineSlots(input, day, y, m, d) {
 }
 
 // ---------- disponibilita' ----------
-/** Una figura di supporto e' libera se ogni pezzo della finestra (uno per giorno locale) sta in una sua fascia. */
+/** Una figura di supporto e' libera se ogni pezzo della finestra (uno per giorno locale) sta in una sua fascia.
+ * Senza fasce indicate e' sempre libera: le fasce si scrivono solo dopo averla contattata (decisione di Francesco). */
 function supportFree(s, from, to, tz) {
-  if (!s.availability.length) return false;
+  if (!s.availability.length) return true;
   let t = from;
   while (t < to) {
     const date = localDate(t, tz), [y, m, d] = date.split("-").map(Number);
