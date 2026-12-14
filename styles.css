@@ -846,3 +846,16 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
 /* suggerimento in cima alle Proposte */
 .tip { display: flex; align-items: flex-start; gap: 10px; max-width: 760px; margin: 0 0 14px; padding: 8px 12px; border: 1px dashed var(--dim); color: var(--dim); font-size: 14px; }
 .tip svg { flex: none; margin-top: 1px; } .tip b { color: var(--ink); }
+
+/* fasce di lavoro (a righe) e periodi fuori (pieno) sul bordo destro della colonna */
+.gcol { container-type: inline-size; }
+.gcol .wk, .gcol .aw { position: absolute; width: 6px; z-index: 1; }
+.gcol .wk { background: repeating-linear-gradient(135deg, var(--o) 0 2px, transparent 2px 5px); }
+.gcol .aw { background: color-mix(in srgb, var(--o) 30%, transparent); border: 1px solid var(--o); box-sizing: border-box; }
+.gall .away { display: flex; align-items: center; gap: 4px; background: color-mix(in srgb, var(--o) 14%, var(--panel)); }
+.gall .away b { font: 700 12px var(--font); overflow: hidden; text-overflow: ellipsis; }
+.legend .lg-wk { --lc: var(--ink); } .legend .lg-aw { --lc: var(--ink); display: inline-flex; align-items: center; gap: 5px; }
+.sw.wk { background: repeating-linear-gradient(135deg, var(--ink) 0 2px, transparent 2px 5px); }
+[data-reg] { cursor: pointer; }
+/* colonne strette: i turni sull'ora diventano compatti e non coprono il titolo degli eventi */
+@container (max-width: 360px) { .covpin .cov > svg { display: none; } .covpin .cov { padding-left: 4px; gap: 4px; } }

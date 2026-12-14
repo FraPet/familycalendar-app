@@ -15,7 +15,7 @@
   const IC = {
     list: SV('<path d="M4 6h16M4 12h16M4 18h16"/>'),
     work: SV('<path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16"/>', 16),
-    away: SV('<path d="M3 12l18-8-7 17-3-7z"/>', 16),
+    away: SV('<rect x="5" y="7" width="14" height="13"/><path d="M9 7V4h6v3M9 7v13M15 7v13"/>', 16),
     home: SV('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'),
     people: SV('<circle cx="8" cy="8" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M2 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M15 20v-1.5a4 4 0 0 1 4-4h1"/>'),
     support: SV('<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>'),
@@ -804,6 +804,11 @@
       const made = await api().ins("critical_slots", { ...row, family_id: fam() });
       await F.reload();
       return made.id;
+    },
+    /** Orari di lavoro e periodi «fuori» per la griglia della settimana (null se i dati non sono pronti). */
+    availability() {
+      const d = F.d; if (!d || F.st !== "ok") return null;
+      return { work: d.member_work_hours || [], away: d.member_unavailability || [], key: (typeof SUPA !== "undefined" && SUPA.people) || {} };
     },
     /** Dati per il motore di copertura (coverage.js) senza gli eventi, o null se la famiglia non ha turni (la riga
      *  «Copertura» non compare). In Anteprima i dati sono quelli del dispositivo. `force` rilegge. */

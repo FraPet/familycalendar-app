@@ -106,16 +106,21 @@ function markConflicts(w) {
   for (const day of w.days) for (const e of day.events) { delete e._conf; delete e._ok; delete e._ov; delete e._note; }
   for (const day of w.days) {
     const timed = day.events.filter((e) => !e.allDay && !isProposal(e));
-    for (const c of timed.filter((e) => e.owner === "casa")) {
-      for (const p of timed.filter((e) => e.owner !== "casa" && e.s < c.e && c.s < e.e)) {
-        const r = c.k && p.k && window.SUPA ? R[SUPA.pairKey(c.k, p.k)] : null;
-        if (r) { c._ok = p._ok = true; if (r.note) { c._note = [c._note, r.note].filter(Boolean).join(" · "); p._note = [p._note, r.note].filter(Boolean).join(" · "); } ok.push({ date: day.date, casa: c, personal: p, rows: r.rows, by: r.by, note: r.note }); continue; }
-        c._conf = p._conf = true;
-        const a = Math.max(c.s, p.s), z = Math.min(c.e, p.e);
-        (c._ov = c._ov || []).push([a, z]); (p._ov = p._ov || []).push([a, z]);
-        out.push({ date: day.date, casa: c, personal: p });
-      }
-    }
+    // una coppia in sovrapposizione: gestita (segno neutro e nota) oppure conflitto (fasce rosse e riga nell'avviso)
+    const pair = (c, p) => {
+      const r = c.k && p.k && window.SUPA ? R[SUPA.pairKey(c.k, p.k)] : null;
+      if (r) { c._ok = p._ok = true; if (r.note) { c._note = [c._note, r.note].filter(Boolean).join(" · "); p._note = [p._note, r.note].filter(Boolean).join(" · "); } ok.push({ date: day.date, casa: c, personal: p, rows: r.rows, by: r.by, note: r.note }); return; }
+      c._conf = p._conf = true;
+      const s0 = Math.max(c.s, p.s), z = Math.min(c.e, p.e);
+      (c._ov = c._ov || []).push([s0, z]); (p._ov = p._ov || []).push([s0, z]);
+      out.push({ date: day.date, casa: c, personal: p });
+    };
+    // Comune contro personale (come prima)...
+    for (const c of timed.filter((e) => e.owner === "casa")) for (const p of timed.filter((e) => e.owner !== "casa" && e.s < c.e && c.s < e.e)) pair(c, p);
+    // ...e due impegni dello stesso calendario (stessa persona, o entrambi del Comune) che si sovrappongono
+    const by = {};
+    for (const e of timed) (by[e.owner] = by[e.owner] || []).push(e);
+    for (const list of Object.values(by)) for (let x = 0; x < list.length; x++) for (let y = x + 1; y < list.length; y++) if (list[x].s < list[y].e && list[y].s < list[x].e) pair(list[x], list[y]);
   }
   out.ok = ok;
   return out;
@@ -179,7 +184,7 @@ function covListHtml(list) {
 
 /** Scala delle ore, ripetuta su ogni giorno: 7, 9, 12, 16, 22 (le ore critiche in grassetto). */
 const axisHtml = () => `<div class="axis" aria-hidden="true">${[7, 9, 12, 16, 22].map((h) => `<span style="left:${pct(h * 60)}%">${h}</span>`).join("")}</div>`;
-const legendHtml = () => `<div class="legend" aria-label="Colori">${[["f", "francesco"], ["a", "alice"], ["c", "casa"]].map(([k, o]) => `<span class="lg lg-${k}"><i class="sw ${k}"></i>${esc(NAME[o])}</span>`).join("")}<span class="lg lg-prop"><i class="sw prop"></i>Proposta</span><span class="lg lg-cnf"><i class="sw cnf"></i>Conflitto</span></div>`;
+const legendHtml = () => `<div class="legend" aria-label="Colori">${[["f", "francesco"], ["a", "alice"], ["c", "casa"]].map(([k, o]) => `<span class="lg lg-${k}"><i class="sw ${k}"></i>${esc(NAME[o])}</span>`).join("")}<span class="lg lg-prop"><i class="sw prop"></i>Proposta</span><span class="lg lg-cnf"><i class="sw cnf"></i>Conflitto</span><span class="lg lg-wk"><i class="sw wk"></i>Lavoro</span><span class="lg lg-aw">${SUITCASE}Fuori</span></div>`;
 
 function dayCard(day, cov) {
   const d = new Date(day.date + "T12:00");
@@ -188,7 +193,7 @@ function dayCard(day, cov) {
   const timed = day.events.filter((e) => !e.allDay);
   const all = allDay.length ? `<div class="allday">Tutto il giorno: ${allDay.map((e) => esc(e.title)).join(", ")}</div>` : "";
   const rows = (list) => list.map((e) =>
-    `<div class="ev${mark(e)}"${e._note ? ` title="${esc(e._note)}"` : ""}>${whoName(e.owner)}<span class="t">${esc(e.time)}</span><span>${esc(e.title)}${e.location ? `<small>${esc(e.location)}</small>` : ""}</span></div>`).join("");
+    `<div class="ev${mark(e)}" data-reg="${regEv(e, day.date)}"${e._note ? ` title="${esc(e._note)}"` : ""}>${whoName(e.owner)}<span class="t">${esc(e.time)}</span><span>${esc(e.title)}${e.location ? `<small>${esc(e.location)}</small>` : ""}</span></div>`).join("");
   const body = (day.places.length ? `<div class="places">${day.places.map(esc).join(" · ")}</div>` : "") + (day.events.length ? rows(allDay.concat(timed)) : '<div class="nothing">Nessun impegno.</div>');
   const tone = day.today ? " today" : "";
   return `<article class="sez day${tone}${open ? " open" : ""}" data-date="${day.date}">
@@ -213,7 +218,7 @@ function renderWeek() {
   $("today").hidden = atStart();
   const confl = markConflicts(w);
   const day = (iso) => cap(new Date(iso + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric" }));
-  const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th>Comune</th><th></th><th>Personale</th>${state.canConfirm ? "<th></th>" : ""}</tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td>${stack(c.casa)}</td><td>${CLASH_ICON}</td><td>${stack(c.personal)}</td>${state.canConfirm ? `<td class="act">${rsvCtl(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
+  const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th></th><th></th><th></th>${state.canConfirm ? "<th></th>" : ""}</tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td>${stack(c.casa)}</td><td>${CLASH_ICON}</td><td>${stack(c.personal)}</td>${state.canConfirm ? `<td class="act">${rsvCtl(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
   const alerts = conflictCards + rsvList(confl.ok, day) + (atStart() ? state.alerts.map((a) => `<div class="card alert"><div class="et">Attenzione</div><b>${cap(a.weekday)} ${new Date(a.date + "T12:00").getDate()}</b>: siete entrambi impegnati alle ${a.hours.map((h) => String(h).padStart(2, "0") + ":00").join(" e alle ")}</div>`).join("") : "");
   const cov = coverageOf(w);
   const toggle = `<div class="me">${viewSeg("vseg")}${cov ? covCtl() : ""}${legendHtml()}</div>`;
@@ -257,6 +262,17 @@ function layoutDay(events) {
   return out;
 }
 
+/** Fasce di lavoro e periodi «fuori» (da Famiglia) di una data, per persona. */
+const SUITCASE = SVG('<rect x="5" y="7" width="14" height="13"/><path d="M9 7V4h6v3M9 7v13M15 7v13"/>', 13);
+function availOn(date) {
+  const out = { work: [], away: [] }, A = window.FAM && FAM.availability ? FAM.availability() : null;
+  if (!A) return out;
+  const wd = new Date(date + "T12:00").getDay() || 7, mn = (t) => { const [h, m] = String(t).slice(0, 5).split(":").map(Number); return h * 60 + m; };
+  for (const x of A.work) { const o = A.key[x.member_id]; if (OWN[o] && o !== "casa" && !state.hideOwner.has(o) && (x.weekdays || []).includes(wd)) out.work.push({ o, s: mn(x.starts), e: mn(x.ends), note: x.label || "" }); }
+  for (const x of A.away) { const o = A.key[x.member_id]; if (OWN[o] && o !== "casa" && !state.hideOwner.has(o) && date >= x.from_date && date <= x.to_date) out.away.push({ o, all: !x.from_time, s: x.from_time ? mn(x.from_time) : 0, e: x.to_time ? mn(x.to_time) : 1440, note: x.note || "" }); }
+  return out;
+}
+const hm0 = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 function gridWeek(w, cov) {
   state.laid = {};
   H = isMobile() ? 36 : 52;
@@ -268,7 +284,7 @@ function gridWeek(w, cov) {
     const d = new Date(day.date + "T12:00");
     return `<div class="gh${day.today ? " today" : ""}"><span>${d.toLocaleDateString("it-IT", { weekday: "short" })}</span><b>${d.getDate()}</b></div>`;
   }).join("");
-  const alls = w.days.map((day) => `<div class="gall">${day.events.filter((e) => e.allDay).map((e) => `<span class="o-${OWN[e.owner]}" title="${esc(e.title)}">${esc(e.title)}</span>`).join("")}</div>`).join("");
+  const alls = w.days.map((day) => `<div class="gall">${availOn(day.date).away.filter((x) => x.all).map((x) => `<span class="away o-${OWN[x.o]}" title="${esc(NAME[x.o] + " fuori" + (x.note ? ": " + x.note : ""))}">${SUITCASE}<b>${esc(x.note || "Fuori")}</b></span>`).join("")}${day.events.filter((e) => e.allDay).map((e) => `<span class="o-${OWN[e.owner]}" title="${esc(e.title)}">${esc(e.title)}</span>`).join("")}</div>`).join("");
   // Copertura in alto: una riga sotto «24h». Sull'ora: i turni stanno nella colonna, qui restano solo quelli fuori dalle 7-22.
   const top = (day) => ((cov && cov[day.date]) || []).filter((o) => covMode() === "top" || !covInRange(o));
   const covRow = cov && w.days.some((d) => top(d).length) ? `<div class="gcorner cov-l" title="${esc(CT().title)}">${SHIELD}</div>${w.days.map((day) => `<div class="gcov">${top(day).map((o) => covChip(o)).join("")}</div>`).join("")}` : "";
@@ -300,7 +316,11 @@ function gridWeek(w, cov) {
       below = y + chipTop + 24;
       return `<div class="covpin s-${o.status}" style="top:${y}px">${covChip(o, " pin").replace('class="cov ', `style="top:${chipTop}px" class="cov `)}</div>`;
     }).join("") : "";
-    return `<div class="gcol${day.today ? " today" : ""}" style="height:${(22 - 7) * H}px">${evs}${pins}${now}</div>`;
+    // fasce sul bordo destro della colonna: una per persona (Francesco piu' esterna), a righe = al lavoro, tratteggiata piena = fuori
+    const av = availOn(day.date), slot = (o) => (o === "francesco" ? 0 : 1);
+    const band = (b, k) => { const s0 = Math.max(b.s, R0), e0 = Math.min(b.e, R1); return e0 <= s0 ? "" : `<i class="${k} o-${OWN[b.o]}" style="top:${((s0 - R0) / 60) * H}px;height:${((e0 - s0) / 60) * H}px;right:${slot(b.o) * 7}px" title="${esc(NAME[b.o] + (k === "wk" ? " al lavoro " : " fuori ") + hm0(b.s) + "–" + hm0(b.e) + (b.note ? " · " + b.note : ""))}"></i>`; };
+    const bands = av.work.map((b) => band(b, "wk")).join("") + av.away.map((b) => band(b, "aw")).join("");
+    return `<div class="gcol${day.today ? " today" : ""}" style="height:${(22 - 7) * H}px">${bands}${evs}${pins}${now}</div>`;
   }).join("");
   return `<div class="calwrap"><div class="cal${n === 7 ? " n7" : ""}${n === 1 ? " n1" : ""}" style="--h:${H}px;grid-template-columns:48px repeat(${n},minmax(0,1fr));${n === 7 ? "min-width:780px" : ""}"><div class="gcorner"></div>${heads}<div class="gcorner allday-l" title="Tutto il giorno">24h</div>${alls}${covRow}${gutter}${cols}</div></div>`;
 }
@@ -424,11 +444,12 @@ function inboxSave(o) {
   const name = `${slot.label || COVERAGE.COVERAGE_TEXT.kind[o.kind] || ""}${child ? " " + child.name : ""}`.trim();
   return `<div class="ib-row ib-sv"><span class="ib-t">${esc(covTime(o))}</span><span class="ib-ai">${IC_COIN}</span><span class="ib-e"><b>Puoi sostituire ${esc(sp ? sp.name : "la babysitter")}: ${esc(name)}</b><small>Sei libero: risparmi la babysitter</small></span></div>`;
 }
-const inboxRow = (e) => `<div class="ib-row${e.allDay ? " all" : ""}"><span class="ib-t">${e.allDay ? "" : esc(e.time.replace("-", "–"))}</span><i class="sw ${OWN[e.owner] || "c"}" title="${esc(NAME[e.owner] || "")}"></i><span class="ib-e"><b>${esc(e.title)}</b>${e.location ? `<small>${esc(e.location)}</small>` : ""}</span></div>`;
+const regEv = (e, d) => { (state.evReg = state.evReg || []).push([e, d]); return state.evReg.length - 1; };
+const inboxRow = (e, d) => `<div class="ib-row${e.allDay ? " all" : ""}" data-reg="${regEv(e, d)}"><span class="ib-t">${e.allDay ? "" : esc(e.time.replace("-", "–"))}</span><i class="sw ${OWN[e.owner] || "c"}" title="${esc(NAME[e.owner] || "")}"></i><span class="ib-e"><b>${esc(e.title)}</b>${e.location ? `<small>${esc(e.location)}</small>` : ""}</span></div>`;
 function inboxDay(d, mine, save) {
   const ev = d.events.filter((e) => !e.proposal).sort((a, b) => (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0) || (a.s || 0) - (b.s || 0));
   const places = (d.places || []).map((p) => `<span class="ib-pl" title="${esc(p)}">${placeIc(p)}<span>${esc(p.replace(/^\P{L}+/u, ""))}</span></span>`).join("");
-  return `<section class="ib-day${d.today ? " today" : ""}"><header><h3>${esc(dayLabel(d.date))}</h3>${d.today ? '<em class="ib-oggi">Oggi</em>' : ""}${places}</header>${(save || []).map(inboxSave).join("")}${(mine || []).map(inboxAssign).join("")}${ev.length ? ev.map(inboxRow).join("") : '<div class="ib-none">Nessun impegno</div>'}</section>`;
+  return `<section class="ib-day${d.today ? " today" : ""}"><header><h3>${esc(dayLabel(d.date))}</h3>${d.today ? '<em class="ib-oggi">Oggi</em>' : ""}${places}</header>${(save || []).map(inboxSave).join("")}${(mine || []).map(inboxAssign).join("")}${ev.length ? ev.map((e) => inboxRow(e, d.date)).join("") : '<div class="ib-none">Nessun impegno</div>'}</section>`;
 }
 /* ---------- InBox: messaggi in arrivo con il programma di domani e della settimana (come il Telegram del bot) ---------- */
 const IC_DAY = SVG('<path d="M4 5h16v15H4zM4 10h16"/><path d="M9 14h6"/>', 20), IC_WEEK = SVG('<path d="M4 5h16v15H4zM4 10h16M9 5v15M15 5v15"/>', 20);
@@ -642,6 +663,9 @@ async function refreshAfterConfirm() {
 }
 
 document.addEventListener("click", async (ev) => {
+  // righe di Elenco e InBox: un tocco ovunque sulla riga apre il dettaglio, come nella griglia
+  const rg = ev.target.closest("[data-reg]");
+  if (rg && !ev.target.closest("button, a, input, select, textarea, summary") && state.evReg && state.evReg[+rg.dataset.reg]) { const [e0, d0] = state.evReg[+rg.dataset.reg]; return showEvent(e0, d0); }
   const t = ev.target.closest("button");
   if (!t) return;
   if (t.id === "retry") return loadAll();
@@ -889,6 +913,12 @@ document.addEventListener("click", (ev) => {
 
 /* Colonna laterale del desktop: si nasconde con il pulsante a sinistra delle viste (scelta ricordata). */
 document.body.classList.toggle("norail", localStorage.getItem("railOff") === "1");
+/* Il pannello di dettaglio (da 1200px non e' modale) si chiude con un clic in un punto vuoto. */
+document.addEventListener("click", (ev) => {
+  if (!$("ev").open || !isWide()) return;
+  if (ev.target.closest("#ev, .gev, .gi, [data-reg], [data-cov], button, a, input, select, textarea, summary, label, dialog, .menu, .vd-menu")) return;
+  $("ev").close();
+});
 document.addEventListener("click", (ev) => {
   const t = ev.target.closest("[data-rail]");
   if (!t) return;
