@@ -545,6 +545,9 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
 
 /* ---------- Nuova disposizione: intervallo in alto, schede in basso su telefono, scorrimento tra i periodi ---------- */
 #view { touch-action: pan-y pinch-zoom; }
+#view.sw-on { overflow: hidden; }
+.sw-track { display: flex; width: 300%; will-change: transform; }
+.sw-p { width: 33.3333%; flex: none; min-width: 0; }
 .navrange { display: none; }
 .util.oggi { border: 1px solid #fff; padding: 4px 10px; font: 600 12px var(--font); letter-spacing: .1em; text-transform: uppercase; justify-self: end; }
 .util.oggi:hover { text-decoration: none; background: #fff2; }
@@ -982,3 +985,11 @@ button.cov-ck:hover { background: color-mix(in srgb, var(--ink) 6%, var(--panel)
 .cov, .cov-big { border-width: 2px; border-left-width: 7px; }
 .cov.s-forced, .cov-big.s-forced { border-left-width: 9px; }
 .cov.s-uncovered, .cov-big.s-uncovered { border-width: 2px; border-left-width: 7px; }
+
+/* InBox su telefono: le quattro schede stanno nella riga, il nome solo su quella aperta */
+@media (max-width: 700px) {
+  .ib-tabs { width: 100%; }
+  .ib-tab { flex: 0 0 auto; padding: 0 14px; }
+  .ib-tab:not([aria-pressed="true"]) span { display: none; }
+  .ib-tab[aria-pressed="true"] { flex: 1 1 auto; }
+}

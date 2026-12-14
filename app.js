@@ -19,9 +19,12 @@ const curMode = () => (state.view === "list" ? "list" : String(gridSpan()));
 /** Giorni caricati su telefono: nella griglia 3 o 7 a scelta, nell'Elenco sempre 7. */
 const daysShown = () => (state.view === "grid" ? gridSpan() : 7);
 const iso = (d) => d.toLocaleDateString("sv-SE");
-const fetchWeek = () => {
-  if (!usesDays()) return api(`/api/week?offset=${state.offset}`);
-  const from = new Date(); from.setDate(from.getDate() + state.dayOff);
+/** Settimana intera in griglia (anche su telefono): parte sempre dal lunedi', non da oggi. */
+const weekAligned = () => state.view === "grid" && gridSpan() === 7;
+const mondayBack = () => (new Date().getDay() + 6) % 7;
+const fetchWeek = (d = 0) => { // d: periodi di distanza da quello mostrato (-1 precedente, 1 successivo)
+  if (!usesDays()) return api(`/api/week?offset=${state.offset + d}`);
+  const from = new Date(); from.setDate(from.getDate() + state.dayOff + d * daysShown() - (weekAligned() ? mondayBack() : 0));
   return api(`/api/days?from=${iso(from)}&n=${daysShown()}`);
 };
 const atStart = () => (usesDays() ? state.dayOff === 0 : state.offset === 0);
@@ -649,7 +652,7 @@ function render() {
   badges();
 }
 
-async function loadAll() {
+async function loadAll(onFirst) {
   if (!state.week && state.tab !== "family") $("view").innerHTML = '<div class="skeleton"></div>'.repeat(5);
   const seq = state.seq = (state.seq || 0) + 1, stale = () => seq !== state.seq; // tocchi rapidi su ‹ ›: vince l'ultima richiesta
   try {
@@ -659,6 +662,8 @@ async function loadAll() {
     if (stale()) return;
     state.week = week; state.alerts = alerts;
     render();
+    if (window.swipePrefetch) window.swipePrefetch();
+    if (onFirst) { const f = onFirst; onFirst = null; f(); } // primo disegno pronto: lo scorrimento non aspetta il resto
     // Novita' e proposte non devono cancellare la settimana gia' mostrata se falliscono.
     const [news, props] = await Promise.all([state.offset === 0 && state.dayOff === 0 ? api("/api/news").catch((e) => { console.warn("Novità:", e.message); return state.news; }) : state.news,
       api("/api/proposals").catch((e) => { console.warn("Proposte:", e.message); return state.props; })]);
@@ -671,6 +676,7 @@ async function loadAll() {
     if (window.FAM) FAM.setCommon(await FAM.commonName()); // nome del calendario comune scelto dagli adulti
     if (stale()) return;
     render();
+    if (window.swipePrefetch) window.swipePrefetch();
   } catch (e) {
     if (stale()) return;
     const expired = window.SUPA && (SUPA.expired || /JWT expired|refresh token/i.test(e.message));
@@ -840,38 +846,85 @@ loadAll();
 /* ---------- Scorrimento tra i periodi (3 giorni / settimana): verso sinistra = successivo, verso destra = precedente ---------- */
 (function swipeNav() {
   const view = $("view");
-  let x0 = null, y0 = 0, dx = 0, t0 = 0, lock = null, busy = false, id = null;
+  let x0 = null, y0 = 0, dx = 0, t0 = 0, lock = null, busy = false, id = null, track = null, nb = null, W = 1;
   const free = (e) => !e.target.closest("table, input, textarea, select, dialog, .swipe, .no-swipe, details[open] .fan");
+  const key = () => [state.view, state.offset, state.dayOff, gridSpan(), isMobile()].join("|");
+  /** Disegna una settimana vicina e ne restituisce l'HTML; poi rimette a posto lo stato e ridisegna quella mostrata. */
+  const htmlFor = (week, d) => {
+    const keep = { week: state.week, alerts: state.alerts, offset: state.offset, dayOff: state.dayOff, evReg: state.evReg };
+    if (usesDays()) state.dayOff += d * daysShown(); else state.offset += d;
+    state.week = week; state.alerts = [];
+    let html = "";
+    try { renderWeek(); html = view.innerHTML; } finally { Object.assign(state, keep); renderWeek(); }
+    return html;
+  };
+  /** Appena il dito tocca: scarico i periodi accanto, cosi' scorrendo si vedono gia'. */
+  const prefetch = (force) => {
+    if (!force && nb && nb.k === key()) return; // gia' scaricati (o in arrivo)
+    const k = key(), mine = (nb = { k, prev: null, next: null });
+    [[-1, "prev"], [1, "next"]].forEach(([d, name]) => fetchWeek(d).then((w) => { if (nb === mine && w && w.days) mine[name] = w; }).catch(() => {}));
+  };
+  const open = () => { // lock "x": affianco i due periodi a quello mostrato
+    if (!nb || nb.k !== key() || !nb.prev || !nb.next || state.week == null) return false;
+    const prev = htmlFor(nb.prev, -1), next = htmlFor(nb.next, 1);
+    W = view.offsetWidth;
+    track = document.createElement("div"); track.className = "sw-track";
+    const mid = document.createElement("div"); mid.className = "sw-p";
+    mid.append(...view.childNodes);
+    const l = document.createElement("div"), r = document.createElement("div"); l.className = r.className = "sw-p";
+    l.innerHTML = prev; r.innerHTML = next; l.inert = r.inert = true;
+    track.append(l, mid, r); view.append(track); view.classList.add("sw-on");
+    place(0, 0);
+    return true;
+  };
+  const place = (px, ms) => { track.style.transition = ms ? `transform ${ms}ms ease-out` : "none"; track.style.transform = `translateX(${px - W}px)`; };
   view.addEventListener("pointerdown", (e) => {
     if (e.pointerType !== "touch" || state.tab !== "week" || busy || !free(e)) return;
-    x0 = e.clientX; y0 = e.clientY; dx = 0; t0 = Date.now(); lock = null; id = e.pointerId;
+    x0 = e.clientX; y0 = e.clientY; dx = 0; t0 = Date.now(); lock = null; id = e.pointerId; prefetch();
   });
   view.addEventListener("pointermove", (e) => {
     if (x0 === null || e.pointerId !== id) return;
     const ddx = e.clientX - x0, ddy = e.clientY - y0;
-    if (!lock && Math.hypot(ddx, ddy) > 10) lock = Math.abs(ddx) > Math.abs(ddy) * 1.5 ? "x" : "y";
+    if (!lock && Math.hypot(ddx, ddy) > 10) { lock = Math.abs(ddx) > Math.abs(ddy) * 1.5 ? "x" : "y"; if (lock === "x") open(); }
     if (lock !== "x") return;
-    dx = ddx; view.style.transition = "none"; view.style.transform = `translateX(${dx * 0.9}px)`; view.style.opacity = String(1 - Math.min(Math.abs(dx) / view.offsetWidth, 0.6) * 0.6);
+    dx = ddx;
+    if (!track && nb && nb.k === key() && nb.prev && nb.next) open(); // i vicini sono arrivati a gesto iniziato
+    if (track) return place(dx, 0);
+    view.style.transition = "none"; view.style.transform = `translateX(${dx * 0.9}px)`; view.style.opacity = String(1 - Math.min(Math.abs(dx) / view.offsetWidth, 0.6) * 0.6);
   });
-  const end = async () => {
+  const cancel = () => { x0 = null; if (track) { track = null; view.classList.remove("sw-on"); render(); } view.style.transform = ""; view.style.opacity = ""; };
+  const end = async (e) => {
     if (x0 === null) return;
-    const go = lock === "x" && (Math.abs(dx) > view.offsetWidth * 0.25 || Math.abs(dx) / Math.max(Date.now() - t0, 1) > 0.5);
+    const go = e.type === "pointerup" && lock === "x" && (Math.abs(dx) > view.offsetWidth * 0.25 || Math.abs(dx) / Math.max(Date.now() - t0, 1) > 0.5);
     x0 = null;
+    const next = dx < 0; // sinistra = successivo
+    if (track) {
+      busy = true;
+      if (!go) { place(0, 180); await new Promise((r) => setTimeout(r, 190)); track = null; view.classList.remove("sw-on"); render(); busy = false; return; }
+      place(next ? -W : W, 160); await new Promise((r) => setTimeout(r, 170));
+      const w = next ? nb.next : nb.prev;
+      if (usesDays()) state.dayOff += daysShown() * (next ? 1 : -1); else state.offset += next ? 1 : -1;
+      state.week = w; state.alerts = []; track = null; view.classList.remove("sw-on");
+      render(); busy = false;
+      return loadAll(); // il resto (avvisi, proposte, turni) arriva dopo, senza vuoti
+    }
     if (!go) { view.style.transition = "transform .18s ease, opacity .18s ease"; view.style.transform = ""; view.style.opacity = ""; return; }
     busy = true;
-    const next = dx < 0; // sinistra = successivo
-    view.style.transition = "transform .16s ease, opacity .16s ease"; view.style.transform = `translateX(${next ? "-" : ""}100%)`; view.style.opacity = "0";
-    await new Promise((r) => setTimeout(r, 160));
+    view.style.transition = "transform .12s ease, opacity .12s ease"; view.style.transform = `translateX(${next ? "-" : ""}100%)`; view.style.opacity = "0";
+    await new Promise((r) => setTimeout(r, 120));
     if (usesDays()) state.dayOff += daysShown() * (next ? 1 : -1); else state.offset += next ? 1 : -1;
     state.week = null;
-    try { await loadAll(); } finally {
+    const slideIn = () => {
+      if (!busy) return;
       view.style.transition = "none"; view.style.transform = `translateX(${next ? "" : "-"}100%)`; view.style.opacity = "0";
       void view.offsetWidth;
       view.style.transition = "transform .18s ease, opacity .18s ease"; view.style.transform = ""; view.style.opacity = "";
       busy = false;
-    }
+    };
+    try { await loadAll(slideIn); } finally { slideIn(); }
   };
-  view.addEventListener("pointerup", end); view.addEventListener("pointercancel", () => { x0 = null; view.style.transform = ""; view.style.opacity = ""; });
+  view.addEventListener("pointerup", end); view.addEventListener("pointercancel", (e) => { if (track) end(e); else cancel(); });
+  window.swipePrefetch = () => { if (state.tab === "week" && state.week && !busy && !track) prefetch(true); }; // a ogni disegno della settimana, cosi' al tocco sono gia' pronti
 })();
 
 
@@ -904,13 +957,14 @@ function applyMode(m) {
   const mon = (new Date().getDay() + 6) % 7;
   if (!before && after) state.dayOff = state.offset * 7; // tengo la stessa settimana
   else if (before && !after) state.offset = Math.floor((state.dayOff + mon) / 7);
+  if (after && weekAligned()) state.dayOff = Math.floor((state.dayOff + mon) / 7) * 7; // la settimana intera parte dal lunedi'
   state.week = null; return loadAll();
 }
 /** Salta a una data (dal mini calendario). */
 function goToDate(isoDate) {
   const day = (s) => Date.UTC(...s.split("-").map((x, i) => (i === 1 ? x - 1 : +x)));
   const today = iso(new Date()), diff = Math.round((day(isoDate) - day(today)) / 864e5);
-  if (usesDays()) state.dayOff = diff;
+  if (usesDays()) state.dayOff = weekAligned() ? Math.floor((diff + mondayBack()) / 7) * 7 : diff;
   else { const mon = (new Date().getDay() + 6) % 7; state.offset = Math.floor((diff + mon) / 7); }
   state.week = null; return loadAll();
 }
