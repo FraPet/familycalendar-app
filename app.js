@@ -28,7 +28,11 @@ const dayLabel = (iso) => cap(new Date(iso + "T12:00").toLocaleDateString("it-IT
 async function api(path, body) {
   if (!body && window.SUPA) { const d = path === "/api/news" ? await SUPA.news() : await SUPA.data(path); if (d) return d; } // con l'accesso fatto i dati arrivano da Supabase
   // Online (senza il server locale) i dati vengono solo da Supabase: senza accesso si mostra il pulsante Accedi.
-  if (!["localhost", "127.0.0.1"].includes(location.hostname)) throw new Error("LOGIN");
+  if (!["localhost", "127.0.0.1"].includes(location.hostname)) {
+    await SUPA.ready;
+    if (!SUPA.session) throw new Error("LOGIN");
+    return []; // proposte interne del server locale: online non esistono (le proposte vengono dal calendario)
+  }
   const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Errore sconosciuto");
