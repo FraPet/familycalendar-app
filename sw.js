@@ -1,9 +1,11 @@
 // Salva la pagina per aprirla anche offline; i dati (/api) si chiedono sempre alla rete.
-const CACHE = "agenda-v42";
+const CACHE = "agenda-v43";
 // Percorsi relativi alla cartella dell'app: funziona sia su localhost sia in una sottocartella (GitHub Pages).
 const BASE = self.registration.scope;
 const SHELL = ["", "index.html", "styles.css", "app.js", "supa.js", "menu.js", "manifest.webmanifest", "icon.svg"].map((p) => BASE + p);
-self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))));
+// Una nuova versione prende subito il posto della vecchia (senza aspettare che si chiudano tutte le schede).
+self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); });
+self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {
   if (new URL(e.request.url).pathname.startsWith("/api/")) return;
   e.respondWith(fetch(e.request, { cache: "no-cache" }).catch(() => caches.match(e.request)));
