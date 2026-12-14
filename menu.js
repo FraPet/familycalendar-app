@@ -112,11 +112,10 @@ async function openPrefs() {
   const sw = (k, label, sub) => `<label class="pfx-sw"><input type="checkbox" name="${k}" ${p[k] ? "checked" : ""}><span class="pfx-t"><b>${label}</b>${sub ? `<small>${sub}</small>` : ""}</span><i class="mswitch" aria-hidden="true"></i></label>`;
   const tm = (k, label) => `<label class="pfx-tm">${label}<input type="time" name="${k}" value="${p[k]}" required></label>`;
   dlg.innerHTML = `<form method="dialog" class="prefs" id="prefs-form"><h2>Orari e riepiloghi</h2>
-    <section class="pfx">${sw("inbox_day_on", "Programma dei prossimi giorni", "Ogni giorno, con i tuoi turni")}
-      <div class="pfx-row">${tm("inbox_day_at", "Alle")}<span class="pfx-days"><small>Giorni</small><span class="mseg" role="group" aria-label="Giorni coperti">${[1, 2, 3].map((n) => `<button type="button" data-pfd="${n}" aria-pressed="${n === p.inbox_day_days}" title="${n === 1 ? "Solo oggi" : `Oggi e ${n - 1 === 1 ? "domani" : "i prossimi " + (n - 1)}`}"><b>${n}</b></button>`).join("")}</span></span></div></section>
-    <section class="pfx">${sw("inbox_week_on", "Programma della settimana", "Ogni domenica, per la settimana che arriva")}
+    <section class="pfx">${sw("inbox_day_on", "Programma dei prossimi giorni", "Ricevi una notifica giornaliera con impegni del giorno o dei giorni successivi")}
+      <div class="pfx-row">${tm("inbox_day_at", "Alle")}<span class="pfx-days"><small>Giorni da mostrare</small><span class="mseg" role="group" aria-label="Giorni coperti">${[1, 2, 3].map((n) => `<button type="button" data-pfd="${n}" aria-pressed="${n === p.inbox_day_days}" title="${n === 1 ? "Solo oggi" : `Oggi e ${n - 1 === 1 ? "domani" : "i prossimi " + (n - 1)}`}"><b>${n}</b></button>`).join("")}</span></span></div></section>
+    <section class="pfx">${sw("inbox_week_on", "Programma della settimana", "Ricevi una notifica ogni domenica con gli impegni della settimana entrante")}
       <div class="pfx-row">${tm("inbox_week_at", "Alle")}</div></section>
-    <section class="pfx">${sw("swap_on", "Puoi sostituire", "Subito, se sei libero e c'è la babysitter")}</section>
     <section class="pfx"><div class="pfx-h">Silenzio notturno</div><div class="pfx-row">${tm("quiet_start", "Dalle")}${tm("quiet_end", "Alle")}</div></section>
     <p class="form-error" id="pfx-err" role="alert"></p>
     <div class="actions"><button type="button" class="btn" id="pfx-cancel">Annulla</button><button type="submit" class="btn primary">Salva</button></div></form>`;
@@ -127,7 +126,7 @@ async function openPrefs() {
     ev.preventDefault();
     const f = new FormData(ev.target), v = (k) => f.get(k), on = (k) => f.has(k);
     try {
-      await SUPA.savePrefs({ inbox_day_on: on("inbox_day_on"), inbox_day_at: v("inbox_day_at"), inbox_day_days: days, inbox_week_on: on("inbox_week_on"), inbox_week_at: v("inbox_week_at"), swap_on: on("swap_on"), quiet_start: v("quiet_start"), quiet_end: v("quiet_end") });
+      await SUPA.savePrefs({ inbox_day_on: on("inbox_day_on"), inbox_day_at: v("inbox_day_at"), inbox_day_days: days, inbox_week_on: on("inbox_week_on"), inbox_week_at: v("inbox_week_at"), quiet_start: v("quiet_start"), quiet_end: v("quiet_end") });
       localStorage.setItem("inboxDays", String(days)); // lo stesso numero di giorni anche nella scheda InBox
       dlg.close();
     } catch (e) { dlg.querySelector("#pfx-err").textContent = e.message; }
