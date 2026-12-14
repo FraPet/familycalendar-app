@@ -270,11 +270,31 @@
     return F.d.vehicles.slice().sort(byCreated).map((v) => `<div class="fm-row"><span class="fm-ic">${IC.car}</span><span class="fm-name">${x(v.name)}</span>${tag("", VEH_KIND[v.kind] || "")}
       ${tag(IC.seat, String(v.seats))}${v.child_seats ? tag(IC.baby, String(v.child_seats)) : ""}${editBtn("cars", v.id)}</div>`).join("");
   }
+  /** Una routine non crea da sola il turno: se non ne ha, un pulsante lo propone (copia figlio, giorni, luogo e ora). */
+  /** Routine senza turno: compare comunque come turno provvisorio, senza nessuno assegnato (quindi scoperto, in rosso). */
+  const isOut = (r) => /usc|fine|ritiro|out/i.test(r.title || "");
+  const mins = (t) => { const [h, m] = String(t || "0:0").split(":"); return +h * 60 + +m; };
+  /** Una routine ha gia' il suo turno se e' collegata, oppure se c'e' un turno dello stesso figlio, tipo e ora (creato a mano). */
+  const routineAt = (r) => (isOut(r) && mins(r.ends) - mins(r.starts) > 180 ? r.ends : r.starts);
+  const covered = (d, r) => d.critical_slots.some((z) => z.routine_id === r.id || (z.child_id === r.child_id && z.kind === (isOut(r) ? "school_out" : "school_in") && String(z.at).slice(0, 5) === String(routineAt(r)).slice(0, 5)));
+  const draftSlots = (d) => d.routines.filter((r) => !covered(d, r)).map((r) => ({
+    id: "r:" + r.id, child_id: r.child_id, kind: isOut(r) ? "school_out" : "school_in", label: "", weekdays: r.weekdays,
+    at: routineAt(r), location: r.location || "", travel_minutes: 0, needs_car: false, vehicle_id: null, draft: true }));
+  function slotFromRoutine(rid) {
+    const r = F.d.routines.find((z) => z.id === rid); if (!r) return;
+    FORMS.slots(null);
+    const form = document.querySelector("dialog[open] form") || document;
+    const click = (sel) => { const e = form.querySelector(sel); if (e) e.click(); };
+    click(`[data-field="routine"] [data-v="${r.id}"]`);
+    click(`[data-field="kind"] [data-v="${isOut(r) ? "school_out" : "school_in"}"]`);
+  }
+  const hasSlot = (r) => covered(F.d, r);
+  const slotFromBtn = (r) => (isAdult() && !hasSlot(r) ? `<button class="cfm fm-ed fm-mk" data-fa="slotfrom" data-id="${r.id}" title="Crea il turno da questa routine" aria-label="Crea il turno da questa routine">${IC.plus}${IC.slot}</button>` : "");
   function secRoutine() {
     return kids().map((k) => {
       const rs = F.d.routines.filter((r) => r.child_id === k.id).sort((a, b) => String(a.starts).localeCompare(String(b.starts)));
       if (!rs.length) return "";
-      return `<div class="fm-group">${whoM(k, true)}<div class="fm-glist">${rs.map((r) => `<div class="fm-row">${daysHtml(r.weekdays)}<b class="fm-time">${t5(r.starts)}–${t5(r.ends)}</b><span class="fm-name">${x(r.title)}${r.location ? `<small>${x(r.location)}</small>` : ""}</span>${editBtn("routine", r.id)}</div>`).join("")}</div></div>`;
+      return `<div class="fm-group">${whoM(k, true)}<div class="fm-glist">${rs.map((r) => `<div class="fm-row">${daysHtml(r.weekdays)}<b class="fm-time">${t5(r.starts)}–${t5(r.ends)}</b><span class="fm-name">${x(r.title)}${r.location ? `<small>${x(r.location)}</small>` : ""}</span>${slotFromBtn(r)}${editBtn("routine", r.id)}</div>`).join("")}</div></div>`;
     }).join("");
   }
   const chainOf = (sid) => F.d.slot_assignees.filter((a) => a.slot_id === sid).sort((a, b) => a.position - b.position);
@@ -606,6 +626,7 @@
     if (a === "step") { const n = +b.dataset.v; if (n >= 0 && n < SECTIONS.length) { F.step = n; F.mode = "wizard"; } F.render(); return window.scrollTo(0, 0); }
     if (a === "add") return FORMS[b.dataset.k](null);
     if (a === "edit") return FORMS[b.dataset.k](b.dataset.id);
+    if (a === "slotfrom") return slotFromRoutine(b.dataset.id);
     if (a === "retry") { F.st = "idle"; return F.render(); }
     if (a === "inv-yes" || a === "inv-no") {
       const card = b.closest(".fm-invite");
@@ -692,12 +713,23 @@
     },
     render: () => F.render(),
     setCommon,
+    slotFromRoutine: (rid) => slotFromRoutine(rid),
+    editSlot: (id) => FORMS.slots(id),
+    /** Trasforma una routine nel suo turno, senza nessuno assegnato: poi ogni giorno si copre da solo (sostituto o «Ci sono io»). */
+    async materialise(rid) {
+      const r = F.d.routines.find((z) => z.id === rid); if (!r) throw new Error("Routine?");
+      const d = draftSlots(F.d).find((z) => z.id === "r:" + rid);
+      const row = { child_id: r.child_id, kind: d.kind, weekdays: r.weekdays, at: d.at, location: r.location || "", travel_minutes: 0, needs_car: false, vehicle_id: null, routine_id: r.id };
+      const made = await api().ins("critical_slots", { ...row, family_id: fam() });
+      await F.reload();
+      return made.id;
+    },
     /** Dati per il motore di copertura (coverage.js) senza gli eventi, o null se la famiglia non ha turni (la riga
      *  «Copertura» non compare). In Anteprima i dati sono quelli del dispositivo. `force` rilegge. */
     async coverageInput(force) {
       if (force || F.st !== "ok" || !F.d) await F.reload();
       const d = F.d;
-      if (F.st !== "ok" || !d || !d.family || !(d.critical_slots || []).length) return null;
+      if (F.st !== "ok" || !d || !d.family || !((d.critical_slots || []).length || draftSlots(d).length)) return null;
       const hh = (t) => String(t || "").slice(0, 5);
       return {
         demo: F.demo, canSub: isAdult() && (F.demo || d.slot_substitutions !== null), subsOnline: F.demo || d.slot_substitutions !== null,
@@ -707,7 +739,7 @@
           members: d.members.map((m) => ({ id: m.id, name: m.name, role: m.role })),
           support: d.support_people.map((p) => ({ id: p.id, name: p.name, availability: availOf(p.id).map((a) => ({ weekdays: a.weekdays, starts: hh(a.starts), ends: hh(a.ends) })) })),
           vehicles: d.vehicles.map((v) => ({ id: v.id, name: v.name })),
-          slots: d.critical_slots.map((s) => ({ id: s.id, childId: s.child_id, kind: s.kind, label: s.label || "", weekdays: s.weekdays, at: hh(s.at), location: s.location || "",
+          slots: d.critical_slots.concat(draftSlots(d)).map((s) => ({ id: s.id, childId: s.child_id, kind: s.kind, label: s.label || "", weekdays: s.weekdays, at: hh(s.at), location: s.location || "",
             travelMinutes: +s.travel_minutes || 0, needsCar: !!s.needs_car || !!s.vehicle_id, vehicleId: s.vehicle_id || null, validFrom: s.valid_from || null, validTo: s.valid_to || null })),
           assignees: d.slot_assignees.map((a) => ({ slotId: a.slot_id, position: a.position, memberId: a.member_id || null, supportId: a.support_id || null })),
           exceptions: d.slot_exceptions.map((e) => ({ slotId: e.slot_id || null, startsOn: e.starts_on, endsOn: e.ends_on })),

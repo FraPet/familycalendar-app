@@ -537,3 +537,132 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
   .gcov .cov > svg, .covpin .cov > svg { display: none; }
   .cov-line { width: 6px; }
 }
+
+/* ---------- Nuova disposizione: intervallo in alto, schede in basso su telefono, scorrimento tra i periodi ---------- */
+#view { touch-action: pan-y pinch-zoom; }
+.navrange { display: none; }
+.util.oggi { border: 1px solid #fff; padding: 4px 10px; font: 600 12px var(--font); letter-spacing: .1em; text-transform: uppercase; justify-self: end; }
+.util.oggi:hover { text-decoration: none; background: #fff2; }
+.schede .ti { display: none; }
+@media (min-width: 701px) {
+  .util.oggi { grid-column: 1; grid-row: 1; justify-self: start; margin-left: 78px; }
+}
+@media (max-width: 700px) {
+  .barra { grid-template-columns: 1fr auto auto; min-height: 52px; }
+  .marchio, #prev, #next { display: none; }
+  .navrange { display: block; font: 800 20px/1 var(--font); letter-spacing: .06em; text-transform: uppercase; padding: 16px 0; }
+  .util.oggi { margin-right: 44px; }
+  /* schede in basso, a portata di pollice */
+  .schede { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; background: var(--panel); color: var(--ink); border-top: 1px solid var(--ink); padding-bottom: env(safe-area-inset-bottom); }
+  .schede > button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 56px; padding: 8px 0 7px; color: var(--dim); font: 500 11px/1 var(--font); text-decoration: none; }
+  .schede > button:hover { text-decoration: none; }
+  .schede > button .ti { display: block; }
+  .schede > button[aria-current="page"] { color: var(--ink); font-weight: 800; text-decoration: none; }
+  .schede > button[aria-current="page"]::before { content: ""; position: absolute; top: -1px; left: 25%; right: 25%; height: 3px; background: var(--accent); }
+  .schede > button em { position: absolute; top: 5px; left: calc(50% + 6px); margin: 0; }
+  /* l'icona del profilo resta in alto a destra, nella barra nera */
+  .schede .menu-wrap { position: fixed; top: calc(env(safe-area-inset-top) + 10px); right: 12px; z-index: 12; margin: 0; }
+  .schede .icona { color: #fff; }
+  .menu { top: auto; bottom: 72px; }
+  main { padding-bottom: 96px; }
+}
+
+/* ---------- Viste, colonna laterale e pannello di dettaglio ---------- */
+.viewbar { display: none; }
+.vseg button { white-space: nowrap; }
+.shell { display: block; }
+#rail { display: none; }
+@media (max-width: 700px) {
+  .viewbar { display: flex; gap: 20px; padding: 0 16px; border-top: 1px solid #fff8; background: #000; }
+  .viewbar[hidden] { display: none; }
+  .viewbar button { background: none; border: 0; color: #ccc; font: 400 14px var(--font); padding: 11px 0; }
+  .viewbar button[aria-pressed="true"] { color: #fff; font-weight: 800; border-bottom: 3px solid #fff; margin-bottom: -1px; }
+  .me .vseg { display: none; }
+  /* settimana a sette colonne strette: tutta visibile, senza scorrimento laterale */
+  .cal.n7 { min-width: 0 !important; grid-template-columns: 28px repeat(7, minmax(0, 1fr)) !important; }
+  .cal.n7 .gev { padding: 1px 2px; border-left-width: 4px; }
+  .cal.n7 .gev b { font-size: 9.5px; line-height: 1.15; overflow-wrap: break-word; hyphens: auto; }
+  .cal.n7 .gh2 b { font-size: 0; } .cal.n7 .gh2 b::first-letter { font-size: 12px; } .cal.n7 .gh2 small, .cal.n7 .gh2 em { display: none; }
+  .cal.n7 .gev small, .cal.n7 .gev em { display: none; }
+  .cal.n7 .gut span { font-size: 9px; right: 3px; }
+  .cal.n7 .gh span { font-size: 9px; letter-spacing: 0; } .cal.n7 .gh b { font-size: 15px; }
+}
+@media (min-width: 1200px) {
+  .shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); max-width: 1560px; margin: auto; align-items: start; }
+  .shell main { max-width: none; margin: 0; width: 100%; }
+  #rail { display: block; position: sticky; top: 100px; padding: 20px 16px 0 clamp(12px, 2.4vw, 32px); border-right: 1px solid var(--line); min-height: 60vh; }
+  .mh { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font: 800 15px var(--font); }
+  .mh span { display: flex; gap: 2px; } .mh button { background: none; border: 0; color: var(--dim); font-size: 18px; width: 26px; height: 26px; }
+  .mg { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font: 500 11px var(--font); }
+  .mg > span { padding: 4px 0; color: var(--dim); font-weight: 600; }
+  .mc { background: none; border: 0; padding: 6px 0; color: var(--ink); font: 500 11px/1 var(--font); }
+  .mc.in { background: var(--rest); font-weight: 700; } .mc.out { color: var(--dim); opacity: .55; }
+  .mc.t { background: var(--accent); color: #fff; font-weight: 800; }
+  .mc:hover { outline: 1px solid var(--ink); outline-offset: -1px; }
+  .rt { margin: 22px 0 6px; font: 600 11px var(--font); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+  .pf { display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; background: none; border: 0; color: var(--ink); font: 500 14px var(--font); text-align: left; padding: 0; }
+  .pf .sw { width: 16px; height: 16px; border: 1px solid var(--ink); display: flex; align-items: center; justify-content: center; margin: 0; color: var(--ink); }
+  .pf[aria-pressed="false"] span { color: var(--dim); text-decoration: line-through; }
+  /* il dettaglio di un evento o di un turno sta in un pannello a destra, senza coprire il calendario */
+  #ev[open] { position: fixed; right: 0; left: auto; top: 100px; bottom: 0; margin: 0; width: 320px; max-width: none; height: auto; max-height: none; border: 0; border-left: 1px solid var(--ink); padding: 0; background: var(--panel); color: var(--ink); overflow-y: auto; z-index: 9; }
+  #ev[open]::backdrop { display: none; }
+  body:has(#ev[open]) .shell { padding-right: 320px; }
+}
+@media (max-width: 700px) {
+  .intest, .me .legend { display: none; }
+  main { padding-top: 10px; }
+}
+
+.railbtn { display: none; }
+@media (min-width: 1200px) {
+  .railbtn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; margin-right: 8px; background: var(--panel); border: 1px solid var(--ink); color: var(--ink); padding: 0; }
+  .railbtn:hover { outline: 2px solid var(--ink); outline-offset: -1px; }
+  .norail .shell { grid-template-columns: minmax(0, 1fr); }
+  .norail #rail { display: none; }
+}
+
+/* Come in Google Calendar: barra e vista hanno la stessa larghezza, a tutto schermo */
+@media (min-width: 1200px) {
+  .barra, .shell, .shell main, main.wide { max-width: none; }
+  .barra { margin: 0; padding-left: clamp(12px, 2.4vw, 32px); padding-right: clamp(12px, 2.4vw, 32px); }
+  .shell { margin: 0; }
+}
+
+/* pulsante per la colonna laterale: in alto a sinistra nella barra, come il menu di Google Calendar */
+.railtoggle { display: none; }
+@media (min-width: 1200px) {
+  .barra { position: relative; }
+  .railtoggle { display: inline-flex; align-items: center; justify-content: center; position: absolute; left: clamp(12px, 2.4vw, 32px); top: 6px; width: 40px; height: 40px; padding: 0; }
+  .railtoggle:hover { background: #ffffff22; text-decoration: none; }
+  #prev { margin-left: 48px; }
+  .util.oggi { margin-left: 126px; }
+}
+
+/* ---------- Barra unica su desktop, come Google Calendar: menu, Oggi, frecce, titolo, vista a tendina, sezioni ---------- */
+.navrange .long, .viewdrop { display: none; }
+.navrange em { font: 600 12px var(--font); font-style: normal; letter-spacing: 0; border: 1px solid #fff8; padding: 3px 7px; margin-left: 10px; vertical-align: 3px; text-transform: none; }
+@media (min-width: 1200px) {
+  .testa .barra { display: flex; align-items: center; gap: 10px; height: 60px; }
+  .railtoggle { position: static; order: 1; flex: none; }
+  .marchio { order: 2; padding: 0 18px 0 6px; text-align: left; font-size: 14px; letter-spacing: .16em; white-space: nowrap; }
+  .util.oggi { order: 3; margin: 0; padding: 8px 16px; justify-self: auto; }
+  #prev { order: 4; margin: 0; } #next { order: 5; margin: 0; }
+  #prev span, #next span { display: none; } #prev, #next { font-size: 24px; line-height: 1; padding: 4px 10px; }
+  .navrange { order: 6; display: block; margin-left: 6px; font: 800 22px/1 var(--font); letter-spacing: -.01em; white-space: nowrap; }
+  .navrange .short { display: none; } .navrange .long { display: inline; }
+  .viewdrop { order: 8; display: block; position: relative; margin-left: auto; }
+  .vd-btn { display: inline-flex; align-items: center; gap: 10px; background: none; border: 1px solid #fff; color: #fff; font: 600 14px var(--font); padding: 8px 14px; }
+  .vd-btn:hover { background: #fff2; }
+  .vd-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 160px; background: var(--panel); color: var(--ink); border: 1px solid var(--ink); }
+  .vd-menu[hidden] { display: none; }
+  .vd-menu button { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--ink); font: 500 14px var(--font); padding: 10px 14px; }
+  .vd-menu button:hover { background: var(--soft); }
+  .vd-menu button[aria-pressed="true"] { font-weight: 800; box-shadow: none; border-left: 4px solid var(--accent); padding-left: 10px; }
+  .testa .schede { order: 9; grid-column: auto; border-top: 0; margin-left: 18px; gap: 0 20px; align-items: center; }
+  .schede button { padding: 8px 0; }
+  .me .vseg { display: none; }
+  #rail { top: 76px; }
+  #ev[open] { top: 60px; }
+}
+
+.fm-mk { margin-left: auto; display: inline-flex; gap: 3px; } .fm-mk + .fm-ed { margin-left: 0; }

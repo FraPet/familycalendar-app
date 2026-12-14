@@ -6,19 +6,25 @@ const who = (o) => (INITIAL[o] ? `<i class="who o-${{ francesco: "f", alice: "a"
 /** Variante con nome intero (visibile da desktop, solo iniziale su telefono). */
 const whoName = (o) => (INITIAL[o] ? `<i class="who wn o-${{ francesco: "f", alice: "a", casa: "c" }[o]}"><b>${esc(INITIAL[o])}</b><span>${esc(NAME[o].slice(1))}</span></i>` : "");
 const NAME = { francesco: "Francesco", alice: "Alice", casa: "Comune" };
-const state = { canConfirm: false, selfKey: "", view: localStorage.getItem("view") || "grid", tab: "week", offset: 0, dayOff: 0, theme: localStorage.getItem("theme") || "auto", open: new Set(), me: localStorage.getItem("me") || "", week: null, alerts: [], news: [], props: null, cal: [], dismissed: [], openGroups: new Set(), rsvOpen: false };
+const state = { hideOwner: new Set(JSON.parse(localStorage.getItem("hideOwner") || "[]")), railMo: 0, canConfirm: false, selfKey: "", view: localStorage.getItem("view") || "grid", tab: "week", offset: 0, dayOff: 0, theme: localStorage.getItem("theme") || "auto", open: new Set(), me: localStorage.getItem("me") || "", week: null, alerts: [], news: [], props: null, cal: [], dismissed: [], openGroups: new Set(), rsvOpen: false };
+const isoWeek = (d) => { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7)); return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7); };
+const setNavRange = (short, long, wk) => { $("navrange").innerHTML = `<span class="short">${esc(short)}</span><span class="long">${esc(long)}${wk ? `<em>Sett. ${wk}</em>` : ""}</span>`; };
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
 /** Giorni mostrati nella griglia (3 o 7); su telefono parte da 3 come Google Calendar. */
-const gridSpan = () => Number(localStorage.getItem("span")) || 3;
+const gridSpan = () => { const s = Number(localStorage.getItem("span")); return s === 1 || s === 7 ? s : 3; };
+/** Con 1 o 3 giorni (o su telefono) si parte da una data; con la settimana intera su desktop si va per settimane. */
+const usesDays = () => isMobile() || (state.view === "grid" && gridSpan() !== 7);
+const VIEWS = [["1", "Giorno"], ["3", "3 giorni"], ["7", "Settimana"], ["list", "Elenco"]];
+const curMode = () => (state.view === "list" ? "list" : String(gridSpan()));
 /** Giorni caricati su telefono: nella griglia 3 o 7 a scelta, nell'Elenco sempre 7. */
 const daysShown = () => (state.view === "grid" ? gridSpan() : 7);
 const iso = (d) => d.toLocaleDateString("sv-SE");
 const fetchWeek = () => {
-  if (!isMobile()) return api(`/api/week?offset=${state.offset}`);
+  if (!usesDays()) return api(`/api/week?offset=${state.offset}`);
   const from = new Date(); from.setDate(from.getDate() + state.dayOff);
   return api(`/api/days?from=${iso(from)}&n=${daysShown()}`);
 };
-const atStart = () => (isMobile() ? state.dayOff === 0 : state.offset === 0);
+const atStart = () => (usesDays() ? state.dayOff === 0 : state.offset === 0);
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -192,20 +198,28 @@ function dayCard(day, cov) {
 }
 
 function renderWeek() {
-  const w = state.week, n = w.days.length;
+  const w0 = state.week; state.railMo = 0;
+  const w = state.hideOwner.size ? { ...w0, days: w0.days.map((d) => ({ ...d, events: d.events.filter((e) => !state.hideOwner.has(e.owner)) })) } : w0, n = w.days.length;
   const first = new Date(w.first + "T12:00"), last = new Date(first.getTime() + (n - 1) * 864e5);
   $("title").textContent = atStart() ? (n === 7 ? "Questa settimana" : "Prossimi giorni") : first.toLocaleDateString("it-IT", { day: "numeric", month: "long" });
   $("subtitle").textContent = `${first.getDate()}–${last.toLocaleDateString("it-IT", { day: "numeric", month: "long" })}`;
+  const mon = (d) => d.toLocaleDateString("it-IT", { month: "short" }).replace(".", "").toUpperCase();
+  const shortR = first.getMonth() === last.getMonth() ? `${first.getDate()}–${last.getDate()} ${mon(last)}` : `${first.getDate()} ${mon(first)}–${last.getDate()} ${mon(last)}`;
+  const lm = (d) => d.toLocaleDateString("it-IT", { month: "long" });
+  const longR = first.getMonth() === last.getMonth() ? `${first.getDate()}–${last.getDate()} ${lm(last)} ${last.getFullYear()}` : `${first.getDate()} ${lm(first)} – ${last.getDate()} ${lm(last)} ${last.getFullYear()}`;
+  setNavRange(shortR, longR, isoWeek(first));
+  $("today").hidden = atStart();
   const confl = markConflicts(w);
   const day = (iso) => cap(new Date(iso + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric" }));
   const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th>Comune</th><th></th><th>Personale</th>${state.canConfirm ? "<th></th>" : ""}</tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td>${stack(c.casa)}</td><td>${CLASH_ICON}</td><td>${stack(c.personal)}</td>${state.canConfirm ? `<td class="act">${rsvCtl(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
   const alerts = conflictCards + rsvList(confl.ok, day) + (atStart() ? state.alerts.map((a) => `<div class="card alert"><div class="et">Attenzione</div><b>${cap(a.weekday)} ${new Date(a.date + "T12:00").getDate()}</b>: siete entrambi impegnati alle ${a.hours.map((h) => h + ":00").join(" e alle ")}</div>`).join("") : "");
-  const spanCtl = isMobile() && state.view === "grid" ? `<div class="seg" role="group" aria-label="Giorni">${[3, 7].map((k) => `<button data-span="${k}" aria-pressed="${gridSpan() === k}">${k}</button>`).join("")}</div>` : "";
   const cov = coverageOf(w);
-  const toggle = `<div class="me"><div class="seg" role="group" aria-label="Vista">${[["grid", "Griglia"], ["list", "Elenco"]].map(([k, l]) => `<button data-view="${k}" aria-pressed="${state.view === k}">${l}</button>`).join("")}</div>${spanCtl}${cov ? covCtl() : ""}${legendHtml()}</div>`;
+  const toggle = `<div class="me">${viewSeg("vseg")}${cov ? covCtl() : ""}${legendHtml()}</div>`;
   document.querySelector("main").classList.toggle("wide", state.view === "grid");
   $("view").innerHTML = alerts + toggle + (state.view === "grid" ? gridWeek(w, cov) : w.days.map((d) => dayCard(d, cov && cov[d.date])).join(""));
   if (state.view === "grid") scrollToNow();
+  renderRail(w0);
+  renderViewBar();
 }
 
 /* ---------- Griglia oraria (come Google Calendar) ---------- */
@@ -286,7 +300,7 @@ function gridWeek(w, cov) {
     }).join("") : "";
     return `<div class="gcol${day.today ? " today" : ""}" style="height:${(22 - 7) * H}px">${evs}${pins}${now}</div>`;
   }).join("");
-  return `<div class="calwrap"><div class="cal" style="--h:${H}px;grid-template-columns:48px repeat(${n},minmax(0,1fr));${n === 7 ? "min-width:780px" : ""}"><div class="gcorner"></div>${heads}<div class="gcorner allday-l" title="Tutto il giorno">24h</div>${alls}${covRow}${gutter}${cols}</div></div>`;
+  return `<div class="calwrap"><div class="cal${n === 7 ? " n7" : ""}${n === 1 ? " n1" : ""}" style="--h:${H}px;grid-template-columns:48px repeat(${n},minmax(0,1fr));${n === 7 ? "min-width:780px" : ""}"><div class="gcorner"></div>${heads}<div class="gcorner allday-l" title="Tutto il giorno">24h</div>${alls}${covRow}${gutter}${cols}</div></div>`;
 }
 
 /** Fa scorrere la linea dell'ora corrente: la riposiziona ogni 30 secondi. */
@@ -305,7 +319,7 @@ function showEvent(e, date) {
   $("ev-body").innerHTML = `<div class="et">${esc(NAME[e.owner] || "")} · ${dayLabel(date)}</div><h2>${esc(e.title)}</h2><p class="meta">${esc(e.time)}${e.location ? " · " + esc(e.location) : ""}</p>`
     + (e._note ? `<p class="rnote-show">${CHECK_S}${esc(e._note)}</p>` : "")
     + (e.confirmed ? confirmedCtl(e.confirmed.eventId, e.owner, delCtl(e.id)) : isProposal(e) ? confirmCtl(e.id, delCtl(e.id)) : state.canConfirm && e.id ? `<div class="cfm-row">${delCtl(e.id)}</div>` : "");
-  $("ev").showModal();
+  openEv();
 }
 
 /** Dettaglio di un turno: chi lo copre e perche', la catena con lo stato di ognuno e, per gli adulti, il sostituto per quel giorno. */
@@ -339,8 +353,8 @@ function showCoverage(key) {
   $("ev-body").innerHTML = `<div class="et">${esc(T.title)} · ${dayLabel(o.date)}</div>
     <h2 class="cov-h">${FAM.slotIcon(o.kind)}<span>${esc(slot.label || T.kind[o.kind] || "")}</span><b>${esc(covTime(o))}</b></h2>
     <div class="cov-big s-${o.status}${covClash(o)}">${covLink(o, true)}<span class="cov-st">${esc(T.status[o.status])}</span></div>${ftags}${tags}
-    <div class="cov-chain">${chain}</div>${notes.length ? `<p class="meta">${say(notes)}</p>` : ""}${force}${subs}`;
-  if (!$("ev").open) $("ev").showModal();
+    <div class="cov-chain">${chain}</div>${notes.length ? `<p class="meta">${say(notes)}</p>` : ""}${force}${subs}${state.cov.canSub ? `<button class="cfm cov-edit" data-covedit="${esc(o.slotId)}" title="Chi copre di solito, giorni e ora (tutta la routine)">${FAM.icon("edit") || ""}<small>Ogni giorno</small></button>` : ""}`;
+  if (!$("ev").open) openEv();
 }
 
 /* ---------- Novita' ---------- */
@@ -457,6 +471,8 @@ function badges() {
 function render() {
   if (state.tab !== "week") document.querySelector("main").classList.remove("wide");
   $("prev").hidden = $("next").hidden = state.tab !== "week";
+  if (state.tab !== "week") { $("rail").innerHTML = ""; renderViewBar(); }
+  if (state.tab !== "week") { { const t = { news: "Novità", props: "Proposte", family: "Famiglia" }[state.tab] || ""; setNavRange(t, t, 0); } $("today").hidden = true; }
   document.querySelectorAll(".schede button").forEach((b) => b.setAttribute("aria-current", b.dataset.tab === state.tab ? "page" : "false"));
   if (state.tab === "week" && state.week) renderWeek();
   else if (state.tab === "news") renderNews();
@@ -510,9 +526,11 @@ document.addEventListener("click", async (ev) => {
   if (t.id === "login-go") return window.SUPA && SUPA.login();
   if (t.id === "prev" || t.id === "next") {
     const d = t.id === "next" ? 1 : -1;
-    if (isMobile()) state.dayOff += daysShown() * d; else state.offset += d;
+    if (usesDays()) state.dayOff += daysShown() * d; else state.offset += d;
     state.week = null; return loadAll();
   }
+  if (t.id === "today") { state.dayOff = 0; state.offset = 0; state.week = null; return loadAll(); }
+  if (t.dataset.tab === "family") return window.FAM && FAM.open("all");
   if (t.dataset.tab) { state.tab = t.dataset.tab; if (state.tab === "week" && !state.week) return loadAll(); return render(); }
   if (t.classList.contains("dayhead")) {
     const day = t.closest(".day"), d = day.dataset.date, isOpen = day.classList.toggle("open");
@@ -522,13 +540,20 @@ document.addEventListener("click", async (ev) => {
     t.querySelector(".chev").textContent = isOpen ? "−" : "+";
     return;
   }
+  if (t.dataset.vmode) return applyMode(t.dataset.vmode);
   if (t.dataset.span) { localStorage.setItem("span", t.dataset.span); state.week = null; return loadAll(); }
   if (t.dataset.view) { state.view = t.dataset.view; localStorage.setItem("view", state.view); if (isMobile()) { state.week = null; return loadAll(); } return render(); }
   if (t.dataset.grp) { const g = state.openGroups; if (g.has(t.dataset.grp)) g.delete(t.dataset.grp); else g.add(t.dataset.grp); return render(); }
   if (t.classList.contains("gi")) return showEvent(state.laid[t.dataset.d][+t.dataset.i].items[+t.dataset.j], t.dataset.d);
   if (t.classList.contains("gev")) return showEvent(state.laid[t.dataset.d][+t.dataset.i], t.dataset.d);
   if (t.id === "ev-close") return $("ev").close();
+  if (t.dataset.cov && t.dataset.cov.startsWith("r:")) {
+    const [rk, day] = t.dataset.cov.slice(2).split("|");
+    return FAM.materialise(rk).then(async (id) => { state.cov = await FAM.coverageInput(); render(); showCoverage(id + "|" + day); })
+      .catch((e) => { $("ev-body").innerHTML = `<p class="form-error" role="alert">${esc(e.message)}</p>`; openEv(); });
+  }
   if (t.dataset.cov) return showCoverage(t.dataset.cov);
+  if (t.dataset.covedit) return FAM.editSlot(t.dataset.covedit);
   if (t.dataset.covmode) { localStorage.setItem("covMode", t.dataset.covmode); return render(); }
   if (t.dataset.covforce !== undefined) {
     const [slotId, date, on] = t.dataset.covforce.split("|"), box = t.closest(".cov-force");
@@ -623,3 +648,119 @@ document.addEventListener("toggle", (ev) => {
 matchMedia("(max-width: 700px)").addEventListener("change", () => { state.week = null; loadAll(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 loadAll();
+
+
+/* ---------- Scorrimento tra i periodi (3 giorni / settimana): verso sinistra = successivo, verso destra = precedente ---------- */
+(function swipeNav() {
+  const view = $("view");
+  let x0 = null, y0 = 0, dx = 0, t0 = 0, lock = null, busy = false, id = null;
+  const free = (e) => !e.target.closest("table, input, textarea, select, dialog, .swipe, .no-swipe, details[open] .fan");
+  view.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || state.tab !== "week" || busy || !free(e)) return;
+    x0 = e.clientX; y0 = e.clientY; dx = 0; t0 = Date.now(); lock = null; id = e.pointerId;
+  });
+  view.addEventListener("pointermove", (e) => {
+    if (x0 === null || e.pointerId !== id) return;
+    const ddx = e.clientX - x0, ddy = e.clientY - y0;
+    if (!lock && Math.hypot(ddx, ddy) > 10) lock = Math.abs(ddx) > Math.abs(ddy) * 1.5 ? "x" : "y";
+    if (lock !== "x") return;
+    dx = ddx; view.style.transition = "none"; view.style.transform = `translateX(${dx * 0.9}px)`; view.style.opacity = String(1 - Math.min(Math.abs(dx) / view.offsetWidth, 0.6) * 0.6);
+  });
+  const end = async () => {
+    if (x0 === null) return;
+    const go = lock === "x" && (Math.abs(dx) > view.offsetWidth * 0.25 || Math.abs(dx) / Math.max(Date.now() - t0, 1) > 0.5);
+    x0 = null;
+    if (!go) { view.style.transition = "transform .18s ease, opacity .18s ease"; view.style.transform = ""; view.style.opacity = ""; return; }
+    busy = true;
+    const next = dx < 0; // sinistra = successivo
+    view.style.transition = "transform .16s ease, opacity .16s ease"; view.style.transform = `translateX(${next ? "-" : ""}100%)`; view.style.opacity = "0";
+    await new Promise((r) => setTimeout(r, 160));
+    if (usesDays()) state.dayOff += daysShown() * (next ? 1 : -1); else state.offset += next ? 1 : -1;
+    state.week = null;
+    try { await loadAll(); } finally {
+      view.style.transition = "none"; view.style.transform = `translateX(${next ? "" : "-"}100%)`; view.style.opacity = "0";
+      void view.offsetWidth;
+      view.style.transition = "transform .18s ease, opacity .18s ease"; view.style.transform = ""; view.style.opacity = "";
+      busy = false;
+    }
+  };
+  view.addEventListener("pointerup", end); view.addEventListener("pointercancel", () => { x0 = null; view.style.transform = ""; view.style.opacity = ""; });
+})();
+
+
+/* ---------- Viste (Giorno / 3 giorni / Settimana / Elenco), colonna laterale e pannello di dettaglio ---------- */
+const isWide = () => matchMedia("(min-width: 1200px)").matches;
+function openEv() { if (isWide()) { if (!$("ev").open) $("ev").show(); } else $("ev").showModal(); }
+function viewSeg(cls) {
+  const list = isMobile() ? VIEWS.filter(([k]) => k !== "1") : VIEWS;
+  return `<div class="seg ${cls || ""}" role="group" aria-label="Vista">${list.map(([k, l]) => `<button data-vmode="${k}" aria-pressed="${curMode() === k}">${l}</button>`).join("")}</div>`;
+}
+function renderViewBar() {
+  const el = $("viewbar"), vd = $("viewdrop");
+  el.hidden = state.tab !== "week";
+  el.innerHTML = state.tab === "week" ? (isMobile() ? VIEWS.filter(([k]) => k !== "1") : []).map(([k, l]) => `<button data-vmode="${k}" aria-pressed="${curMode() === k}">${l}</button>`).join("") : "";
+  const label = (VIEWS.find(([k]) => k === curMode()) || VIEWS[2])[1];
+  vd.innerHTML = state.tab === "week" && !isMobile()
+    ? `<button class="vd-btn" data-vd aria-haspopup="true" aria-expanded="false">${esc(label)}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><div class="vd-menu" hidden>${VIEWS.map(([k, l]) => `<button data-vmode="${k}" aria-pressed="${curMode() === k}">${l}</button>`).join("")}</div>`
+    : "";
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-vd]"), menu = document.querySelector(".vd-menu");
+  if (b && menu) { menu.hidden = !menu.hidden; b.setAttribute("aria-expanded", String(!menu.hidden)); return; }
+  if (menu && !menu.hidden) { menu.hidden = true; const bb = document.querySelector("[data-vd]"); if (bb) bb.setAttribute("aria-expanded", "false"); }
+});
+function applyMode(m) {
+  const before = usesDays();
+  if (m === "list") state.view = "list"; else { state.view = "grid"; localStorage.setItem("span", m); }
+  localStorage.setItem("view", state.view);
+  const after = usesDays();
+  const mon = (new Date().getDay() + 6) % 7;
+  if (!before && after) state.dayOff = state.offset * 7; // tengo la stessa settimana
+  else if (before && !after) state.offset = Math.floor((state.dayOff + mon) / 7);
+  state.week = null; return loadAll();
+}
+/** Salta a una data (dal mini calendario). */
+function goToDate(isoDate) {
+  const day = (s) => Date.UTC(...s.split("-").map((x, i) => (i === 1 ? x - 1 : +x)));
+  const today = iso(new Date()), diff = Math.round((day(isoDate) - day(today)) / 864e5);
+  if (usesDays()) state.dayOff = diff;
+  else { const mon = (new Date().getDay() + 6) % 7; state.offset = Math.floor((diff + mon) / 7); }
+  state.week = null; return loadAll();
+}
+function renderRail(w) {
+  const el = $("rail");
+  if (!w || state.tab !== "week") { el.innerHTML = ""; return; }
+  const first = new Date(w.first + "T12:00"), last = new Date(first.getTime() + (w.days.length - 1) * 864e5);
+  const m = new Date(first.getFullYear(), first.getMonth() + state.railMo, 1);
+  const lead = (m.getDay() + 6) % 7, dim = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+  const todayIso = iso(new Date()), a = iso(first), z = iso(last);
+  let cells = "";
+  for (let i = 0; i < 42 && i < Math.ceil((lead + dim) / 7) * 7; i++) {
+    const d = new Date(m.getFullYear(), m.getMonth(), 1 - lead + i), di = iso(d), out = d.getMonth() !== m.getMonth();
+    cells += `<button class="mc${di === todayIso ? " t" : ""}${di >= a && di <= z ? " in" : ""}${out ? " out" : ""}" data-go="${di}" aria-label="${di}">${d.getDate()}</button>`;
+  }
+  const mname = cap(m.toLocaleDateString("it-IT", { month: "long", year: "numeric" }));
+  const people = [["francesco", "f"], ["alice", "a"], ["casa", "c"]].map(([o, k]) => `<button class="pf" data-pf="${o}" aria-pressed="${!state.hideOwner.has(o)}"><i class="sw ${k}">${state.hideOwner.has(o) ? "" : CHECK_S}</i><span>${esc(NAME[o])}</span></button>`).join("");
+  el.innerHTML = `<div class="mh"><b>${esc(mname)}</b><span><button data-mo="-1" aria-label="Mese precedente">‹</button><button data-mo="1" aria-label="Mese successivo">›</button></span></div>
+    <div class="mg"><span>L</span><span>M</span><span>M</span><span>G</span><span>V</span><span>S</span><span>D</span>${cells}</div>
+    <div class="rt">Persone</div>${people}`;
+}
+document.addEventListener("click", (ev) => {
+  const t = ev.target.closest("button");
+  if (!t) return;
+  if (t.dataset.go) return goToDate(t.dataset.go);
+  if (t.dataset.mo) { state.railMo += +t.dataset.mo; return renderRail(state.week); }
+  if (t.dataset.pf) {
+    const s = state.hideOwner; s.has(t.dataset.pf) ? s.delete(t.dataset.pf) : s.add(t.dataset.pf);
+    localStorage.setItem("hideOwner", JSON.stringify([...s])); return render();
+  }
+});
+
+/* Colonna laterale del desktop: si nasconde con il pulsante a sinistra delle viste (scelta ricordata). */
+document.body.classList.toggle("norail", localStorage.getItem("railOff") === "1");
+document.addEventListener("click", (ev) => {
+  const t = ev.target.closest("[data-rail]");
+  if (!t) return;
+  const off = document.body.classList.toggle("norail");
+  localStorage.setItem("railOff", off ? "1" : "0");
+});
