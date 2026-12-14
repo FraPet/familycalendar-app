@@ -27,6 +27,8 @@
 // - Orario di lavoro (member_work_hours, 0019) e periodi di non disponibilita' (member_unavailability, 0019) di un
 // componente: occupano come un impegno se si sovrappongono alla finestra («Francesco è al lavoro 09:00-17:00»). Con
 // «Ci sono io» restano conflitto gestito, accorciati all'ora di uscita. Campi assenti = nessuna fascia, nessun periodo.
+// Orario di un solo giorno (member_work_overrides, 0020): sostituisce le fasce standard di quella data (nessuna =
+// libero; altrimenti «Francesco è al lavoro 14:00-18:00 (orario del giorno)»); non tocca periodi ed eventi.
 // - Figura di supporto (senza calendario): libera se la finestra sta dentro una sua fascia di disponibilita'.
 // - Un bambino non copre turni; il figlio del turno non copre il proprio (vale anche per i ragazzi).
 // - Persone e auto sono beni comuni: in ordine di orario, chi copre gia' un turno sovrapposto non e' libero, salvo stesso
@@ -38,6 +40,8 @@
 
 /** Fascia ricorrente di lavoro (member_work_hours, 0019): in quei giorni e in quell'ora la persona NON e' disponibile. */
                                                                                                    // "HH:MM" locali
+/** Orario di lavoro di un solo giorno (member_work_overrides, 0020): SOSTITUISCE le fasce standard di quel giorno;
+ * starts/ends nulli = libero tutto il giorno (nessuna fascia), altrimenti la sola fascia starts-ends. */
 
 /** Periodo di non disponibilita' (member_unavailability, 0019): giorni from..to compresi; senza orari = giornate intere,
  * con orari = quella fascia in ogni giorno del periodo. */
@@ -187,7 +191,12 @@ function blocksOf(input, who, o) {
   const at = (date, t) => { const [y, mo, d] = date.split("-").map(Number), [h, mi] = String(t).split(":").map(Number); return wallToMs(y, mo, d, h, mi || 0, tz); };
   for (let date = first; date <= last; date = addDays(date, 1)) {
     const wd = weekdayIso(date);
-    for (const w of (m && m.workHours) || []) {
+    // orario del giorno (0020): sostituisce le fasce standard di quella data (anche per ogni pezzo a cavallo della mezzanotte)
+    const ov = (input.workOverrides || []).find((x) => x.memberId === who.id && x.date === date);
+    const hours = ov
+      ? (ov.starts && ov.ends ? [{ weekdays: [wd], starts: ov.starts, ends: ov.ends, label: COVERAGE_TEXT.dayHours }] : [])
+      : (m && m.workHours) || [];
+    for (const w of hours) {
       if (!w.weekdays.includes(wd)) continue;
       const start = at(date, w.starts), end = at(date, w.ends);
       if (overlaps(start, end, o.from, o.to)) out.push({ start, end, reason: { code: "work", who, title: w.label || "", from: new Date(start).toISOString(), to: new Date(end).toISOString() } });
@@ -362,7 +371,7 @@ const COVERAGE_TEXT = {
     work: "{who} è al lavoro {from}-{to}{label}",
     away: "{who} non è disponibile {period}{label}",
   },
-  workTitle: "lavoro", awayTitle: "non disponibile",
+  workTitle: "lavoro", awayTitle: "non disponibile", dayHours: "orario del giorno",
   // interfaccia (PWA)
   ui: {
     today: "Oggi", substituteFor: "Sostituto per oggi", remove: "Togli", travel: "Tragitto", car: "Auto",

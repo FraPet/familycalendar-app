@@ -92,9 +92,9 @@ const delCtl = (id) => (state.canConfirm && id ? `<button class="cfm del" data-d
 const confirmCtl = (id, extra = "") => (state.canConfirm && id ? `<div class="cfm-row" role="group" aria-label="Conferma">${[["mine", state.selfKey, "mia"], ["casa", "casa", "comune"]].map(([k, o, l]) =>
   `<button class="cfm" data-cfm="${k}" data-ev="${id}" title="Conferma: ${l}">${CHECK}${who(o)}<small>${l}</small></button>`).join("")}${extra}</div>` : "");
 const confirmedCtl = (eventId, owner, extra = "") => `<div class="cfm-row"><span class="cfm-ok" title="Confermata">${CHECK}${who(owner)}</span>${state.canConfirm ? `<button class="cfm undo" data-uncfm="${eventId}" title="Annulla conferma" aria-label="Annulla conferma">${UNDO}</button>` : ""}${extra}</div>`;
-/** Conflitto gestito solo nell'app: spunta; primo tocco la arma ("Gestito?"), il secondo salva. Annulla dalla voce "Gestiti". */
+/** Conflitto gestito solo nell'app: spunta; primo tocco la arma ("Gestito?"), il secondo salva. Annulla dalla voce "Conflitti gestiti". */
 const rsvCtl = (c) => (state.canConfirm && c.casa.id && c.personal.id ? `<input class="rnote" maxlength="80" placeholder="Nota" aria-label="Nota" enterkeyhint="done"><button class="cfm rsv" data-rsv="${c.casa.id}|${c.personal.id}" title="Gestito" aria-label="Segna come gestito">${CHECK}</button>` : "");
-const rsvList = (ok, day) => ok.length ? `<details class="gone rsv"${state.rsvOpen ? " open" : ""}><summary>${CHECK}<span>Gestiti</span><em>${ok.length}</em></summary>${ok.map((c) =>
+const rsvList = (ok, day) => ok.length ? `<details class="gone rsv"${state.rsvOpen ? " open" : ""}><summary>${CHECK}<span>Conflitti gestiti</span><em>${ok.length}</em></summary>${ok.map((c) =>
   `<div class="gone-row"><b class="d">${day(c.date)}</b><span class="pair">${stack(c.casa)}${CLASH_ICON}${stack(c.personal)}${c.note ? `<span class="rn">${esc(c.note)}</span>` : ""}</span>${c.by ? who(c.by) : ""}${state.canConfirm ? `<button class="cfm" data-unrsv="${c.rows.map((r) => r.join(",")).join(";")}" title="Annulla" aria-label="Annulla gestito">${UNDO}</button>` : ""}</div>`).join("")}</details>` : "";
 const clashRow = (list) => `<div class="chips">${CLASH_ICON}${list.map(chip).join("")}</div>`;
 
@@ -161,7 +161,7 @@ const covWhy = (o) => [CT().status[o.status], ...covForcedTxt(o), ...new Set(o.r
 /** «Ci sono io»: bandierina dopo chi copre; contorno rosso se chi ha forzato copre gia' un altro turno sovrapposto. */
 const covClash = (o) => (o.status === "forced" && o.reasons.some((r) => r.code === "double") ? " clash" : "");
 /** Figlio — filo — responsabile (o croce rossa se scoperto). */
-const covLink = (o, big) => `<span class="cov-link">${FAM.who({ type: "member", id: o.childId }, big)}<i class="cov-line"></i>${o.responsible ? `<span class="cov-r">${FAM.who(o.responsible, big)}</span>` : `<i class="cov-x">${CROSS}</i>`}</span>`;
+const covLink = (o, big, full) => `<span class="cov-link">${FAM.who({ type: "member", id: o.childId }, big, full)}<i class="cov-line"></i>${o.responsible ? `<span class="cov-r">${FAM.who(o.responsible, big, full)}</span>` : `<i class="cov-x">${CROSS}</i>`}</span>`;
 const covChip = (o, extra = "") => `<button class="cov s-${o.status}${covClash(o)}${extra}" data-cov="${esc(o.slotId + "|" + o.date)}" title="${esc(covWhy(o))}">${FAM.slotIcon(o.kind)}<b>${esc(covTime(o))}</b>${covLink(o)}${o.status === "forced" ? `<i class="cov-fx">${FLAG}</i>` : ""}</button>`;
 const covInRange = (o) => { const m = covMin(o); return m >= R0 && m <= R1; };
 /** Interruttore della resa (solo quando ci sono turni). */
@@ -374,18 +374,22 @@ function showCoverage(key) {
   const car = o.vehicleId ? inp.vehicles.find((v) => v.id === o.vehicleId) : null;
   const say = (list) => [...new Set(list.map((r) => COVERAGE.describe(r, inp)))].map(esc).join(" · ");
   const tags = `<div class="chips">${slot.location ? `<span class="fm-tag">${esc(slot.location)}</span>` : ""}<span class="fm-tag" title="${esc(T.ui.travel)}">${FAM.icon("road")}<b>${esc(slot.travelMinutes)}'</b></span>${slot.needsCar ? `<span class="fm-tag ${o.vehicleId ? "car" : "bad"}" title="${esc(T.ui.car)}">${FAM.icon("car")}${car ? `<b>${esc(car.name)}</b>` : ""}</span>` : ""}</div>`;
-  const chain = o.checks.map((c) => `<div class="cov-ck ${c.forced && c.free ? "x" : c.free ? (c.tentative ? "t" : "f") : "b"}${whoK(c.who) === whoK(o.responsible) ? " on" : ""}${c.override ? " chosen" : ""}" title="${c.override ? "Scelto per questo giorno" : ""}">${FAM.who(c.who, true)}<i class="cov-dot"></i><small>${say(c.reasons)}</small></div>`).join("");
+  // chi puo' coprire solo per questo giorno: le righe libere della lista sono i pulsanti (niente seconda lista con gli stessi nomi)
+  const canPick = state.cov.canSub && o.date >= new Date().toLocaleDateString("sv-SE");
+  const cand = canPick ? COVERAGE.possibleSubstitutes(inp, o.slotId, o.date) : [];
+  const candK = new Set(cand.map((x) => whoK(x.who)));
+  const cur = canPick ? (inp.overrides || []).find((x) => x.slotId === o.slotId && x.date === o.date) : null;
+  const curK = cur ? (cur.memberId ? "m:" + cur.memberId : "s:" + cur.supportId) : "";
+  const whoFromK = (k) => COVERAGE.whoFromKey(k);
+  const chain = o.checks.map((c) => {
+    const k = whoK(c.who), pick = candK.has(k);
+    const cls = `cov-ck ${c.forced && c.free ? "x" : c.free ? (c.tentative ? "t" : "f") : "b"}${k === whoK(o.responsible) ? " on" : ""}${c.override ? " chosen" : ""}${pick ? " pick" : ""}`;
+    const inner = `${FAM.who(c.who, true, true)}<i class="cov-dot"></i><small>${say(c.reasons)}</small>`;
+    return pick ? `<button type="button" class="${cls}" data-covsub="${esc(key + "|" + k)}" aria-pressed="${curK === k}" title="Solo per questo giorno">${inner}</button>` : `<div class="${cls}" title="${c.override ? "Scelto per questo giorno" : ""}">${inner}</div>`;
+  }).join("") + (cur ? `<button type="button" class="cfm undo cov-undo" data-covsub="${esc(key + "|")}" title="${esc(T.ui.remove)}" aria-label="${esc(T.ui.remove)}">${UNDO}<small>Torna alla scelta di prima</small></button>` : "");
   const notes = o.reasons.filter((r) => !r.who);
   let subs = "";
-  if (state.cov.canSub && o.date >= new Date().toLocaleDateString("sv-SE")) {
-    const cand = COVERAGE.possibleSubstitutes(inp, o.slotId, o.date);
-    const cur = (inp.overrides || []).find((x) => x.slotId === o.slotId && x.date === o.date);
-    const curK = cur ? (cur.memberId ? "m:" + cur.memberId : "s:" + cur.supportId) : "";
-    subs = `<div class="cov-subs"><span class="fm-l">Solo per questo giorno: chi copre</span><div class="chips">${cand.map(({ who, occurrence: x }) => {
-      const st = whoK(x.responsible) === whoK(who) ? (x.status === "tentative" ? "t" : "f") : "b";
-      return `<button class="cfm cov-sub ${st}" data-covsub="${esc(key + "|" + whoK(who))}" aria-pressed="${curK === whoK(who)}" title="${esc(say(x.reasons) || T.status[x.status])}">${FAM.who(who)}<i class="cov-dot"></i></button>`;
-    }).join("")}${cur ? `<button class="cfm undo" data-covsub="${esc(key + "|")}" title="${esc(T.ui.remove)}" aria-label="${esc(T.ui.remove)}">${UNDO}</button>` : ""}</div></div>`;
-  } else if (state.canConfirm && !state.cov.subsOnline) subs = `<div class="chips"><span class="fm-tag bad">${esc(T.ui.notOnline)}</span></div>`;
+  if (state.canConfirm && !state.cov.subsOnline) subs = `<div class="chips"><span class="fm-tag bad">${esc(T.ui.notOnline)}</span></div>`;
   // «Ci sono io»: solo un adulto, a nome proprio, se nessun altro l'ha gia' detto per quel giorno; annullabile con un tocco
   let force = "";
   const me = state.cov.me, open = o.date >= new Date().toLocaleDateString("sv-SE");
@@ -395,11 +399,11 @@ function showCoverage(key) {
     if (o.forced && o.forced.memberId === me) force = `<div class="cov-force mine"><button class="cfm undo" data-covforce="${esc(key + "|")}" title="${esc(T.ui.forceUndo)}" aria-label="${esc(T.ui.forceUndo)}">${UNDO}<small>${esc(T.ui.forceMe)}</small></button>${fields(o.forced)}<button class="cfm cov-save" data-covforce="${esc(key + "|on")}" title="Salva" aria-label="Salva" hidden>${CHECK}</button></div>`;
     else if (!o.forced) force = `<div class="cov-force"><button class="cfm" data-covforce="${esc(key + "|on")}" title="${esc(T.ui.forceMe)}">${FLAG_B}<small>${esc(T.ui.forceMe)}</small></button>${fields(null)}</div>`;
   } else if (state.canConfirm && open && !state.cov.forceOnline) force = `<div class="chips"><span class="fm-tag bad">${esc(T.ui.forceNotOnline)}</span></div>`;
-  const ftags = o.forced ? `<div class="chips"><span class="fm-tag forced">${FAM.who({ type: "member", id: o.forced.memberId })}${FLAG}</span>${o.forced.leavesAt ? `<span class="fm-tag" title="${esc(T.ui.leavesAt)}">${PIN_IC}<b>${esc(o.forced.leavesAt)}</b></span>` : ""}${o.forced.note ? `<span class="fm-tag">${esc(o.forced.note)}</span>` : ""}</div>` : "";
+  const ftags = o.forced ? `<div class="chips"><span class="fm-tag forced">${FAM.who({ type: "member", id: o.forced.memberId }, false, true)}${FLAG}</span>${o.forced.leavesAt ? `<span class="fm-tag" title="${esc(T.ui.leavesAt)}">${PIN_IC}<b>${esc(o.forced.leavesAt)}</b></span>` : ""}${o.forced.note ? `<span class="fm-tag">${esc(o.forced.note)}</span>` : ""}</div>` : "";
   $("ev-body").innerHTML = `<div class="et">${esc(T.title)} · ${dayLabel(o.date)}</div>
     <h2 class="cov-h">${FAM.slotIcon(o.kind)}<span>${esc(slot.label || T.kind[o.kind] || "")}</span><b>${esc(covTime(o))}</b></h2>
-    <div class="cov-big s-${o.status}${covClash(o)}">${covLink(o, true)}<span class="cov-st">${esc(T.status[o.status])}</span></div>${ftags}${tags}
-    <div class="cov-chain">${chain}</div>${notes.length ? `<p class="meta">${say(notes)}</p>` : ""}${force}${subs}${state.cov.canSub ? `<button class="cfm cov-edit" data-covedit="${esc(o.slotId)}" title="Cambia chi copre, i giorni e l'ora per tutti i giorni di questo turno">${FAM.icon("edit") || ""}<small>Modifica tutti i giorni</small></button>` : ""}`;
+    <div class="cov-big s-${o.status}${covClash(o)}">${covLink(o, true, true)}<span class="cov-st">${esc(T.status[o.status])}</span></div>${ftags}${tags}
+    <div class="cov-sec">${canPick ? `<details class="cov-pickd"${state.pickOpen || cur ? " open" : ""}><summary><span>Solo per questo giorno</span><em>${cur ? FAM.who(whoFromK(curK), false, true) : "chi copre?"}</em></summary><p class="cov-hint">${FAM.icon("check") || ""}Si possono scegliere solo le persone libere in quella fascia</p><div class="cov-chain">${chain}</div></details>` : `<span class="fm-l">Chi copre</span><div class="cov-chain">${chain}</div>`}${notes.length ? `<p class="meta">${say(notes)}</p>` : ""}</div>${force ? `<div class="cov-sec">${force}</div>` : ""}${subs ? `<div class="cov-sec">${subs}</div>` : ""}${state.cov.canSub ? `<button class="cfm cov-edit" data-covedit="${esc(o.slotId)}" title="Cambia chi copre, i giorni e l'ora per tutti i giorni di questo turno">${FAM.icon("edit") || ""}<small>Modifica tutti i giorni</small></button>` : ""}`;
   if (!$("ev").open) openEv();
 }
 
@@ -745,7 +749,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (t.dataset.covsub !== undefined) {
     const [slotId, date, k] = t.dataset.covsub.split("|");
-    const row = t.closest(".cov-subs, .chips");
+    const row = t.closest(".cov-chain, .cov-subs, .chips");
     row.querySelectorAll("button").forEach((b) => { b.disabled = true; });
     try {
       await FAM.substitute(slotId, date, k ? COVERAGE.whoFromKey(k) : null);

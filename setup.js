@@ -229,8 +229,8 @@
   };
   const supColor = (s) => (s.color && /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : PALETTE[(F.d.support_people.indexOf(s) + 3) % PALETTE.length]);
   /** Persona: iniziali su fondo del suo colore (componente) o con il solo bordo (figura di supporto, senza account). */
-  const whoM = (m, big) => (m ? `<i class="fm-who${big ? " big" : ""}" style="--o:${memberColor(m)}" title="${x(m.name)}">${x(ini(m.name))}</i>` : "");
-  const whoS = (s, big) => (s ? `<i class="fm-who sup${big ? " big" : ""}" style="--o:${supColor(s)}" title="${x(s.name)}">${x(ini(s.name))}</i>` : "");
+  const whoM = (m, big, full) => (m ? `<i class="fm-who${big ? " big" : ""}${full ? " full" : ""}" style="--o:${memberColor(m)}" title="${x(m.name)}">${x(full ? m.name : ini(m.name))}</i>` : "");
+  const whoS = (s, big, full) => (s ? `<i class="fm-who sup${big ? " big" : ""}${full ? " full" : ""}" style="--o:${supColor(s)}" title="${x(s.name)}">${x(full ? s.name : ini(s.name))}</i>` : "");
   const t5 = (t) => String(t || "").slice(0, 5);
   const daysHtml = (ds) => `<span class="fm-days" aria-label="Giorni">${DAYS.map((l, i) => `<i class="${(ds || []).includes(i + 1) ? "on" : ""}">${l}</i>`).join("")}</span>`;
   const dmy = (iso) => { const [, m, d] = String(iso).split("-"); return `${d}/${m}`; };
@@ -861,7 +861,7 @@
     /** «Ci sono io» per un giorno (data = {leavesAt, note} oppure null per annullare). */
     async force(slotId, date, data) { await api().setForce(slotId, date, data); await F.reload(); },
     /** Persona come nel resto della pagina: iniziali sul colore (componente) o con il solo bordo (figura di supporto). */
-    who(w, big) { if (!w || !F.d) return ""; return w.type === "member" ? whoM(mem(w.id), big) : whoS(sup(w.id), big); },
+    who(w, big, full) { if (!w || !F.d) return ""; return w.type === "member" ? whoM(mem(w.id), big, full) : whoS(sup(w.id), big, full); },
     slotIcon: (kind) => (SLOT_KIND[kind] || SLOT_KIND.other)[1],
     icon: (k) => IC[k] || "",
   };
