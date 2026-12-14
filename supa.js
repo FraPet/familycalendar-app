@@ -36,18 +36,59 @@ sb.auth.onAuthStateChange((ev, s) => {
   if (perso) { SUPA.expired = true; SUPA.people = null; }
   if ((primo || perso) && typeof loadAll === "function") setTimeout(() => { state.week = null; loadAll(); }, 0);
   // Subito dopo l'accesso Google consegna il token di rinnovo: lo affidiamo alla funzione che lo conserva cifrato (una volta sola).
-  if (s?.provider_refresh_token) {
-    const done = "gtoken:" + s.user.id;
-    if (localStorage.getItem(done) !== s.provider_refresh_token) {
-      sb.functions.invoke("connect-google", { body: { refresh_token: s.provider_refresh_token } })
-        .then(({ data, error }) => {
-          if (error || data?.error) return console.warn("Collegamento Google:", error?.message || data.error);
-          localStorage.setItem(done, s.provider_refresh_token);
-          console.info("Google collegato:", data);
-        });
-    }
-  }
+  if (s?.provider_refresh_token) setTimeout(() => connectGoogle(s).catch((e) => console.warn("Collegamento Google:", e.message)), 0);
 });
+/* Token di Google: nel browser non deve restare (revisione di sicurezza, punto 5). Come segno di "gia' consegnato" si
+   tiene solo un'impronta SHA-256; consegnato il token, si toglie dalla sessione salvata da supabase-js (sb-...-auth-token).
+   Se la consegna fallisce (account non ancora in una famiglia) il token resta finche' l'invito non e' accettato. */
+const sha256 = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))), (b) => b.toString(16).padStart(2, "0")).join("");
+function scrubProviderTokens() {
+  try {
+    for (const k of Object.keys(localStorage)) {
+      if (!/^sb-.*-auth-token$/.test(k)) continue;
+      const v = JSON.parse(localStorage.getItem(k));
+      if (v && (v.provider_refresh_token || v.provider_token)) { delete v.provider_refresh_token; delete v.provider_token; localStorage.setItem(k, JSON.stringify(v)); }
+    }
+  } catch { /* formato inatteso: si lascia com'e' */ }
+}
+async function connectGoogle(s) {
+  const token = s?.provider_refresh_token;
+  if (!token) return false;
+  const done = "gtoken:" + s.user.id, mark = await sha256(token);
+  const prev = localStorage.getItem(done);
+  if (prev === mark || prev === token) { if (prev === token) localStorage.setItem(done, mark); scrubProviderTokens(); return true; } // anche il segno vecchio (token in chiaro) diventa impronta
+  const { data, error } = await sb.functions.invoke("connect-google", { body: { refresh_token: token } });
+  if (error || data?.error) { console.warn("Collegamento Google:", error?.message || data.error); return false; }
+  localStorage.setItem(done, mark);
+  scrubProviderTokens();
+  console.info("Google collegato:", data);
+  return true;
+}
+// Segni scritti dalle versioni precedenti (token in chiaro): diventano impronte.
+(async () => {
+  for (const k of Object.keys(localStorage)) {
+    const v = k.startsWith("gtoken:") ? localStorage.getItem(k) : null;
+    if (v && !/^[0-9a-f]{64}$/.test(v)) localStorage.setItem(k, await sha256(v));
+  }
+})().catch(() => {});
+SUPA.connectGoogle = async () => { await SUPA.ready; return connectGoogle(SUPA.session); };
+/* Inviti (migrazione 0014): un account entra in una famiglia solo accettando un invito per la propria email verificata. */
+SUPA.invites = async () => {
+  await SUPA.ready;
+  if (!SUPA.session) return [];
+  const { data, error } = await sb.rpc("my_invites");
+  return error ? [] : data || []; // senza la migrazione 0014: nessun invito
+};
+SUPA.acceptInvite = async (id) => {
+  const { error } = await sb.rpc("accept_invite", { p_invite: id });
+  if (error) throw new Error(error.message);
+  SUPA.people = null;
+  await SUPA.connectGoogle().catch(() => false); // ora l'account ha una persona: si consegna il token rimasto in attesa
+};
+SUPA.declineInvite = async (id) => {
+  const { error } = await sb.rpc("decline_invite", { p_invite: id });
+  if (error) throw new Error(error.message);
+};
 SUPA.login = () => sb.auth.signInWithOAuth({
   provider: "google",
   options: { redirectTo: new URL("./", location.href).href, scopes: "https://www.googleapis.com/auth/calendar.events", queryParams: { access_type: "offline", prompt: "consent" } },

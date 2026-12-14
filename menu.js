@@ -51,8 +51,8 @@ function sections() {
       `<button class="mrow mact" disabled><span class="mic">${I.moonclock}</span><span class="mtx">Silenzio notturno e riepilogo<small>In arrivo</small></span></button>`,
     ] },
     { title: "Famiglia", rows: [
-      `<button class="mrow mact" disabled><span class="mic">${I.family}</span><span class="mtx">Persone e ruoli<small>In arrivo</small></span></button>`,
-      `<button class="mrow mact" disabled><span class="mic">${I.link}</span><span class="mtx">Calendari collegati<small>In arrivo</small></span></button>`,
+      `<button class="mrow mact" data-m="family" role="menuitem"><span class="mic">${I.family}</span><span class="mtx">Famiglia<small>Persone · supporto · auto · turni · calendari</small></span></button>`,
+      `<button class="mrow mact" data-m="wizard" role="menuitem"><span class="mic">${I.link}</span><span class="mtx">Guida passo passo</span></button>`,
     ] },
   ];
 }
@@ -86,6 +86,7 @@ document.addEventListener("click", async (ev) => {
   if (!t) return;
   if (t.dataset.themeSet) { applyThemeChoice(t.dataset.themeSet); if (typeof state !== "undefined") state.theme = t.dataset.themeSet; return renderMenu(); }
   try {
+    if (t.dataset.m === "family" || t.dataset.m === "wizard") { setOpen(false); return window.FAM && FAM.open(t.dataset.m === "wizard" ? "wizard" : "all"); }
     if (t.dataset.m === "login") return window.SUPA && SUPA.login();
     if (t.dataset.m === "logout") return SUPA.logout();
     if (t.dataset.m === "push") { if (menuState.push === "attive") await SUPA.disablePush(); else await SUPA.enablePush(); }

@@ -1,10 +1,10 @@
 // Salva la pagina per aprirla anche offline; i dati (/api e Supabase) si chiedono sempre alla rete.
-const CACHE = "agenda-v56";
+const CACHE = "agenda-v58";
 // Percorsi relativi alla cartella dell'app: funziona sia su localhost sia in una sottocartella (GitHub Pages).
 const BASE = self.registration.scope;
 // Libreria Supabase a versione fissa (la stessa di index.html): senza di lei, offline la pagina resta senza dati e senza menu.
 const SUPA_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0";
-const SHELL = ["", "index.html", "styles.css", "app.js", "supa.js", "menu.js", "manifest.webmanifest", "icon.svg"].map((p) => BASE + p).concat(SUPA_JS);
+const SHELL = ["", "index.html", "styles.css", "app.js", "setup.js", "supa.js", "menu.js", "manifest.webmanifest", "icon.svg"].map((p) => BASE + p).concat(SUPA_JS);
 const KEEP = new Set(SHELL);
 // cache: "reload" evita di salvare copie vecchie prese dalla cache HTTP (GitHub Pages tiene i file 10 minuti).
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))))); });
@@ -23,8 +23,10 @@ self.addEventListener("fetch", (e) => {
 
 // Notifiche push: il server manda {title, body, tag, url}.
 // url e' relativo alla cartella dell'app (scope): "./" o anche "/" aprono la PWA sia su GitHub Pages
-// (/familycalendar-app/) sia in locale, mai la radice del sito.
-const inScope = (u) => new URL(String(u || "").replace(/^\/+/, ""), BASE).href;
+// (/familycalendar-app/) sia in locale, mai la radice del sito. Un indirizzo fuori dall'app (anche assoluto) apre l'app.
+const inScope = (u) => {
+  try { const h = new URL(String(u || "").replace(/^\/+/, ""), BASE).href; return h.startsWith(BASE) ? h : BASE; } catch { return BASE; }
+};
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { title: "FamilyCalendar", body: e.data ? e.data.text() : "" }; }

@@ -2,9 +2,9 @@ const R0 = 7 * 60, R1 = 22 * 60; // fascia mostrata nella striscia del giorno
 const CRIT = [9, 16];
 const INITIAL = { francesco: "F", alice: "A", casa: "C" };
 /** Persona = iniziale su fondo del suo colore (niente emoticon). */
-const who = (o) => (INITIAL[o] ? `<i class="who o-${{ francesco: "f", alice: "a", casa: "c" }[o]}" title="${{ francesco: "Francesco", alice: "Alice", casa: "Comune" }[o]}">${INITIAL[o]}</i>` : "");
+const who = (o) => (INITIAL[o] ? `<i class="who o-${{ francesco: "f", alice: "a", casa: "c" }[o]}" title="${esc(NAME[o])}">${esc(INITIAL[o])}</i>` : "");
 /** Variante con nome intero (visibile da desktop, solo iniziale su telefono). */
-const whoName = (o) => (INITIAL[o] ? `<i class="who wn o-${{ francesco: "f", alice: "a", casa: "c" }[o]}"><b>${INITIAL[o]}</b><span>${{ francesco: "rancesco", alice: "lice", casa: "asa" }[o]}</span></i>` : "");
+const whoName = (o) => (INITIAL[o] ? `<i class="who wn o-${{ francesco: "f", alice: "a", casa: "c" }[o]}"><b>${esc(INITIAL[o])}</b><span>${esc(NAME[o].slice(1))}</span></i>` : "");
 const NAME = { francesco: "Francesco", alice: "Alice", casa: "Comune" };
 const state = { canConfirm: false, selfKey: "", view: localStorage.getItem("view") || "grid", tab: "week", offset: 0, dayOff: 0, theme: localStorage.getItem("theme") || "auto", open: new Set(), me: localStorage.getItem("me") || "", week: null, alerts: [], news: [], props: null, cal: [], dismissed: [], openGroups: new Set(), rsvOpen: false };
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
@@ -117,7 +117,7 @@ const mark = (e) => (e._conf ? " cnf" : e._ok ? " okc" : "");
 
 /** Scala delle ore, ripetuta su ogni giorno: 7, 9, 12, 16, 22 (le ore critiche in grassetto). */
 const axisHtml = () => `<div class="axis" aria-hidden="true">${[7, 9, 12, 16, 22].map((h) => `<span style="left:${pct(h * 60)}%">${h}</span>`).join("")}</div>`;
-const legendHtml = () => `<div class="legend" aria-label="Colori">${[["f", "francesco"], ["a", "alice"], ["c", "casa"]].map(([k, o]) => `<span><i class="sw ${k}"></i>${NAME[o]}</span>`).join("")}<span><i class="sw prop"></i>Proposta</span><span><i class="sw cnf"></i>Conflitto</span></div>`;
+const legendHtml = () => `<div class="legend" aria-label="Colori">${[["f", "francesco"], ["a", "alice"], ["c", "casa"]].map(([k, o]) => `<span><i class="sw ${k}"></i>${esc(NAME[o])}</span>`).join("")}<span><i class="sw prop"></i>Proposta</span><span><i class="sw cnf"></i>Conflitto</span></div>`;
 
 function dayCard(day) {
   const d = new Date(day.date + "T12:00");
@@ -237,7 +237,7 @@ function scrollToNow() {
 }
 
 function showEvent(e, date) {
-  $("ev-body").innerHTML = `<div class="et">${NAME[e.owner]} · ${dayLabel(date)}</div><h2>${esc(e.title)}</h2><p class="meta">${esc(e.time)}${e.location ? " · " + esc(e.location) : ""}</p>`
+  $("ev-body").innerHTML = `<div class="et">${esc(NAME[e.owner] || "")} · ${dayLabel(date)}</div><h2>${esc(e.title)}</h2><p class="meta">${esc(e.time)}${e.location ? " · " + esc(e.location) : ""}</p>`
     + (e._note ? `<p class="rnote-show">${CHECK_S}${esc(e._note)}</p>` : "")
     + (e.confirmed ? confirmedCtl(e.confirmed.eventId, e.owner, delCtl(e.id)) : isProposal(e) ? confirmCtl(e.id, delCtl(e.id)) : state.canConfirm && e.id ? `<div class="cfm-row">${delCtl(e.id)}</div>` : "");
   $("ev").showModal();
@@ -250,7 +250,7 @@ const readNews = () => { try { return new Set(JSON.parse(localStorage.getItem("n
 const saveRead = (s) => localStorage.setItem("newsRead", JSON.stringify([...s].slice(-300)));
 const unreadNews = () => { const r = readNews(); return state.news.filter((n) => !r.has(newsKey(n))); };
 function newsCard(n, T) {
-  return `<div class="card k-${n.kind}"><button class="cfm read-btn" data-read="${esc(newsKey(n))}" title="Segna come letta" aria-label="Segna come letta">${CHECK}</button><div class="et">${T[n.kind]} · ${esc(n.at)}</div><h3>${esc(n.title)}</h3><div class="meta">${esc(n.when)}${n.location ? " · " + esc(n.location) : ""}</div>${n.diff ? `<div class="meta">${esc(n.diff)}</div>` : ""}<div class="meta">${n.kind === "new" && n.who ? "Aggiunto da " + NAME[n.who] : "Evento di " + NAME[n.owner]}</div></div>`;
+  return `<div class="card k-${n.kind}"><button class="cfm read-btn" data-read="${esc(newsKey(n))}" title="Segna come letta" aria-label="Segna come letta">${CHECK}</button><div class="et">${T[n.kind]} · ${esc(n.at)}</div><h3>${esc(n.title)}</h3><div class="meta">${esc(n.when)}${n.location ? " · " + esc(n.location) : ""}</div>${n.diff ? `<div class="meta">${esc(n.diff)}</div>` : ""}<div class="meta">${esc(n.kind === "new" && n.who ? "Aggiunto da " + NAME[n.who] : "Evento di " + NAME[n.owner])}</div></div>`;
 }
 function markNews(key, read) {
   const r = readNews(); read ? r.add(key) : r.delete(key); saveRead(r);
@@ -309,15 +309,15 @@ function propCard(p) {
   let foot = "";
   if (p.status === "pending") {
     const mine = state.me === p.by, theirs = state.me && state.me !== p.by;
-    foot = `<div class="actions">${mine ? `<span class="meta" style="margin-right:auto">In attesa di ${NAME[other]}</span><button class="btn" data-act="withdraw" data-id="${p.id}">Ritira</button>`
+    foot = `<div class="actions">${mine ? `<span class="meta" style="margin-right:auto">In attesa di ${esc(NAME[other])}</span><button class="btn" data-act="withdraw" data-id="${p.id}">Ritira</button>`
       : `<button class="btn" data-act="decline" data-id="${p.id}" ${theirs ? "" : "disabled"}>Rifiuta</button><button class="btn primary" data-act="confirm" data-id="${p.id}" ${theirs ? "" : "disabled"}>Conferma</button>`}</div>`;
   } else if (p.status === "confirmed") {
-    foot = `<div class="meta" style="margin-top:6px">Confermata da ${NAME[p.decidedBy]} · ${p.inCalendar ? "aggiunta al calendario di casa" : "da aggiungere a mano al calendario"}</div>`;
+    foot = `<div class="meta" style="margin-top:6px">Confermata da ${esc(NAME[p.decidedBy])} · ${p.inCalendar ? "aggiunta al calendario di casa" : "da aggiungere a mano al calendario"}</div>`;
   } else {
-    foot = `<div class="meta" style="margin-top:6px">${STATUS[p.status]}${p.decidedBy ? " da " + NAME[p.decidedBy] : ""}</div>`;
+    foot = `<div class="meta" style="margin-top:6px">${STATUS[p.status]}${p.decidedBy ? " da " + esc(NAME[p.decidedBy]) : ""}</div>`;
   }
   const conf = (p.conflicts || []).length ? clashRow(p.conflicts) : "";
-  return `<div class="card k-${p.status}"><div class="et">${STATUS[p.status]} · ${NAME[p.by]} propone</div><h3>${esc(p.title)}</h3><div class="meta">${esc(when)}${p.location ? " · " + esc(p.location) : ""}</div>${p.note ? `<div class="meta">${esc(p.note)}</div>` : ""}${conf}${foot}</div>`;
+  return `<div class="card k-${p.status}"><div class="et">${STATUS[p.status]} · ${esc(NAME[p.by])} propone</div><h3>${esc(p.title)}</h3><div class="meta">${esc(when)}${p.location ? " · " + esc(p.location) : ""}</div>${p.note ? `<div class="meta">${esc(p.note)}</div>` : ""}${conf}${foot}</div>`;
 }
 
 function calCard(p) {
@@ -332,7 +332,7 @@ function renderProps() {
   $("subtitle").textContent = "Eventi da confermare tra voi due";
   const items = (state.props && state.props.items) || [];
   const open = items.filter((p) => p.status === "pending"), closed = items.filter((p) => p.status !== "pending");
-  const me = `<div class="me"><div class="seg" role="group" aria-label="Chi sei">${["francesco", "alice"].map((k) => `<button data-me="${k}" aria-pressed="${state.me === k}">${who(k)} ${NAME[k]}</button>`).join("")}</div><button class="btn primary" id="new" ${state.me ? "" : "disabled"}>Nuova proposta</button></div>${state.me ? "" : '<p class="meta">Scegli chi sei per proporre o rispondere.</p>'}`;
+  const me = `<div class="me"><div class="seg" role="group" aria-label="Chi sei">${["francesco", "alice"].map((k) => `<button data-me="${k}" aria-pressed="${state.me === k}">${who(k)} ${esc(NAME[k])}</button>`).join("")}</div><button class="btn primary" id="new" ${state.me ? "" : "disabled"}>Nuova proposta</button></div>${state.me ? "" : '<p class="meta">Scegli chi sei per proporre o rispondere.</p>'}`;
   const warn = state.props && !state.props.canWrite ? `<p class="conf">Le conferme non finiscono ancora nel calendario: manca il permesso di scrittura. Lancia <b>python3 pwa/get_write_token.py</b> una volta.</p>` : "";
   const todo = state.cal.filter((p) => !p.confirmed), done = state.cal.filter((p) => p.confirmed);
   const cal = (todo.length ? `<div class="section-title">Dal calendario (con «?»)</div>${todo.map(calCard).join("")}` : "")
@@ -361,12 +361,15 @@ function render() {
   if (state.tab === "week" && state.week) renderWeek();
   else if (state.tab === "news") renderNews();
   else if (state.tab === "props") renderProps();
+  else if (state.tab === "family" && window.FAM) FAM.render(); // pagina Famiglia (setup.js), dal menu
   badges();
 }
 
 async function loadAll() {
-  if (!state.week) $("view").innerHTML = '<div class="skeleton"></div>'.repeat(5);
+  if (!state.week && state.tab !== "family") $("view").innerHTML = '<div class="skeleton"></div>'.repeat(5);
   try {
+    // Account senza famiglia (solo con la migrazione 0012 online): si parte dalla scheda guidata. Altrimenti come prima.
+    if (window.FAM && !state.week && await FAM.isNew()) { state.tab = "family"; return FAM.open("wizard"); }
     const [week, alerts] = await Promise.all([fetchWeek(), atStart() ? api("/api/alerts") : []]);
     state.week = week; state.alerts = alerts;
     render();
@@ -377,6 +380,7 @@ async function loadAll() {
     [state.cal, state.dismissed] = await Promise.all([SUPA.proposals().catch(() => []), SUPA.dismissedList().catch(() => [])]);
     state.canConfirm = await SUPA.canConfirm().catch(() => false);
     state.selfKey = (SUPA.self && SUPA.self.key) || "";
+    if (window.FAM) FAM.setCommon(await FAM.commonName()); // nome del calendario comune scelto dagli adulti
     render();
   } catch (e) {
     const expired = window.SUPA && (SUPA.expired || /JWT expired|refresh token/i.test(e.message));
@@ -407,7 +411,7 @@ document.addEventListener("click", async (ev) => {
     if (isMobile()) state.dayOff += daysShown() * d; else state.offset += d;
     state.week = null; return loadAll();
   }
-  if (t.dataset.tab) { state.tab = t.dataset.tab; return render(); }
+  if (t.dataset.tab) { state.tab = t.dataset.tab; if (state.tab === "week" && !state.week) return loadAll(); return render(); }
   if (t.classList.contains("dayhead")) {
     const day = t.closest(".day"), d = day.dataset.date, isOpen = day.classList.toggle("open");
     state.open.delete(d); state.open.delete("-" + d);
