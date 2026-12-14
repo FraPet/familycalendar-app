@@ -443,4 +443,24 @@ SUPA.me = async () => {
   const { data } = await sb.from("members").select("name,role").eq("user_id", SUPA.session.user.id).maybeSingle();
   return { email: SUPA.session.user.email, name: data ? data.name : null, role: data ? data.role : null };
 };
+/** Preferenze delle notifiche InBox (colonne di notification_prefs, migrazione 0018). Senza riga valgono i valori predefiniti. */
+const PREF_DEFAULT = { inbox_day_on: true, inbox_day_at: "07:00", inbox_day_days: 2, inbox_week_on: true, inbox_week_at: "20:00", swap_on: true, quiet_start: "22:00", quiet_end: "07:00" };
+const hm = (t) => String(t || "").slice(0, 5);
+SUPA.prefs = async () => {
+  if (!SUPA.self) await SUPA.data("/api/week?offset=0").catch(() => null); // carica chi sono (SUPA.self)
+  if (!SUPA.self) throw new Error("Account non collegato");
+  const { data, error } = await sb.from("notification_prefs").select(Object.keys(PREF_DEFAULT).join(",")).eq("member_id", SUPA.self.id).maybeSingle();
+  if (error) throw new Error(/column|inbox_/i.test(error.message) ? "Preferenze non ancora disponibili (manca l'aggiornamento del database)" : error.message);
+  const p = { ...PREF_DEFAULT, ...(data || {}) };
+  for (const k of ["inbox_day_at", "inbox_week_at", "quiet_start", "quiet_end"]) p[k] = hm(p[k]);
+  return p;
+};
+SUPA.savePrefs = async (p) => {
+  if (!SUPA.self) throw new Error("Account non collegato");
+  const { data: m, error: e1 } = await sb.from("members").select("family_id").eq("id", SUPA.self.id).single();
+  if (e1) throw new Error(e1.message);
+  const row = { member_id: SUPA.self.id, family_id: m.family_id, ...p };
+  const { error } = await sb.from("notification_prefs").upsert(row, { onConflict: "member_id" });
+  if (error) throw new Error(error.message);
+};
 window.SUPA = SUPA;

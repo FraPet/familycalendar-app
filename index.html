@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="styles.css?v=84">
+<link rel="stylesheet" href="styles.css?v=85">
 </head>
 <body>
 <header class="testa">
@@ -23,10 +23,10 @@
     <button class="util oggi" id="today" type="button" hidden>Oggi</button>
     <button class="util dx" id="next" aria-label="Settimana successiva"><span>succ.</span> ›</button>
     <nav class="schede" aria-label="Sezioni">
-      <button data-tab="week" aria-current="page"><svg class="ti" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M4 5h16v15H4zM4 10h16M9 5v15M15 5v15"/></svg><span>Settimana</span></button>
-      <button data-tab="news"><svg class="ti" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/></svg><span>Novità</span><em id="badge-news" hidden></em></button>
-      <button data-tab="props"><svg class="ti" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 5h14v14H5z" stroke-dasharray="3 3"/></svg><span>Proposte</span><em id="badge-props" hidden></em></button>
-      <button data-tab="family"><svg class="ti" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-4 3-6 6-6s6 2 6 6M17 10a2.5 2.5 0 1 0 0-5M16 14c3 0 5 2 5 6"/></svg><span>Famiglia</span></button>
+      <button data-tab="week" title="Settimana" aria-label="Settimana" aria-current="page"><svg class="ti" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M4 5h16v15H4zM4 10h16M9 5v15M15 5v15"/></svg><span>Settimana</span></button>
+      <button data-tab="inbox" title="InBox" aria-label="InBox"><svg class="ti" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg><span>InBox</span><em id="badge-inbox" hidden></em></button>
+      <button data-tab="props" title="Proposte" aria-label="Proposte"><svg class="ti" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 5h14v14H5z" stroke-dasharray="3 3"/></svg><span>Proposte</span><em id="badge-props" hidden></em></button>
+      <button data-tab="family" title="Famiglia" aria-label="Famiglia"><svg class="ti" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-4 3-6 6-6s6 2 6 6M17 10a2.5 2.5 0 1 0 0-5M16 14c3 0 5 2 5 6"/></svg><span>Famiglia</span></button>
       <div class="menu-wrap">
         <button class="icona" id="menu-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu" aria-label="Impostazioni e account"></button>
         <div id="menu" class="menu" hidden></div>
@@ -68,10 +68,10 @@
   </form>
 </dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5" crossorigin="anonymous"></script>
-<script src="supa.js?v=84"></script>
-<script src="coverage.js?v=84"></script>
-<script src="setup.js?v=84"></script>
-<script src="app.js?v=84"></script>
-<script src="menu.js?v=84"></script>
+<script src="supa.js?v=85"></script>
+<script src="coverage.js?v=85"></script>
+<script src="setup.js?v=85"></script>
+<script src="app.js?v=85"></script>
+<script src="menu.js?v=85"></script>
 </body>
 </html>

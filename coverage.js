@@ -15,7 +15,7 @@
 // - Catena: «Ci sono io» di quel giorno (0017) se c'e', poi la sostituzione decisa per quel giorno (0016), poi il
 // responsabile principale (position piu' bassa), poi i sostituti in ordine. Copre il primo libero.
 // - «Ci sono io» (forzatura, solo un adulto per se'): i suoi impegni non lo rendono occupato ma restano come conflitto
-// gestito («conflitto con Git Basics 10-17, gestito»); con l'ora di uscita gli impegni finiscono a quell'ora (se esce
+// gestito («conflitto con Git Basics 10:00-17:00, gestito»); con l'ora di uscita gli impegni finiscono a quell'ora (se esce
 // prima della finestra il conflitto sparisce). Un altro turno sovrapposto che copre gia' resta segnalato («copre gia'»).
 // - Componente libero: nessun evento (non cancellato, non proposta, non "tutto il giorno") in cui partecipa o
 // accompagna che si sovrappone alla finestra. Le proposte «?» non sono un impegno e gli eventi di tutto il giorno non
@@ -295,10 +295,15 @@ const COVERAGE_TEXT = {
   },
 };
 
-/** Ora corta "10", "10:30" (come il bot: «Git Basics 10-17»). */
+/** Ora mostrata all'utente, sempre HH:MM: "08:30", "10:00" (es. «Git Basics 10:00-17:00»). */
 function shortTime(iso, tz) {
   const p = parts(Date.parse(iso), tz);
-  return p.min ? `${p.h}:${pad(p.min)}` : String(p.h);
+  return `${pad(p.h)}:${pad(p.min)}`;
+}
+/** "8:30", "08:30:00" -> "08:30" (orari salvati come time). */
+function hhmm(t) {
+  const [h, m] = String(t).split(":").map(Number);
+  return `${pad(h || 0)}:${pad(m || 0)}`;
 }
 function whoName(w, n) {
   if (!w) return "?";
@@ -306,14 +311,14 @@ function whoName(w, n) {
   const x = list.find((z) => z.id === w.id);
   return x ? x.name : "?";
 }
-/** Turno in breve: "Uscita Ludo 16:15" (etichetta del turno se c'e'). */
+/** Turno in breve: "Uscita Ludo 16:15", "Entrata Ludo 08:30" (etichetta del turno se c'e'). */
 function slotName(slotId, n) {
   const s = n.slots.find((z) => z.id === slotId);
   if (!s) return "?";
   const child = n.members.find((m) => m.id === s.childId);
-  return `${s.label || COVERAGE_TEXT.kind[s.kind] || COVERAGE_TEXT.kind.other}${child ? " " + child.name : ""} ${String(s.at).slice(0, 5).replace(/^0(\d)/, "$1")}`;
+  return `${s.label || COVERAGE_TEXT.kind[s.kind] || COVERAGE_TEXT.kind.other}${child ? " " + child.name : ""} ${hhmm(s.at)}`;
 }
-/** Motivazione leggibile, es. «Francesco ha Git Basics 10-17». */
+/** Motivazione leggibile, es. «Francesco ha Git Basics 10:00-17:00». */
 function describe(r, n) {
   const t = COVERAGE_TEXT.reason[r.code] || r.code;
   const v = n.vehicles.find((z) => z.id === r.vehicleId);
@@ -323,5 +328,5 @@ function describe(r, n) {
   };
   return t.replace(/\{(\w+)\}/g, (_, k) => vals[k] ?? "");
 }
-root.COVERAGE = { wallToMs, localDate, addDays, weekdayIso, isProposalTitle, whoKey, whoFromKey, computeCoverage, possibleSubstitutes, COVERAGE_TEXT, shortTime, whoName, slotName, describe };
+root.COVERAGE = { wallToMs, localDate, addDays, weekdayIso, isProposalTitle, whoKey, whoFromKey, computeCoverage, possibleSubstitutes, COVERAGE_TEXT, shortTime, hhmm, whoName, slotName, describe };
 })(typeof window !== "undefined" ? window : globalThis);

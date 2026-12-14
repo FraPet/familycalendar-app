@@ -61,7 +61,7 @@ function lanes(day) {
     byLane[KEY[e.owner]].push({ e, l: Math.max(l, 0), r: Math.min(r, 100) });
   }
   // Ora di inizio e di fine sempre in vista; se la barra e' stretta resta solo l'inizio, se strettissima il dettaglio e' nel tooltip.
-  const label = (e, w) => { const [s0, s1] = e.time.split("-"); const short = (t) => t.replace(/^0/, "").replace(":00", ""); return w >= 16 ? `${s0}–${s1} ${e.title}` : w >= 9 ? `${s0}–${s1}` : w >= 5 ? `${short(s0)}–${short(s1)}` : w >= 3 ? short(s0) : ""; };
+  const label = (e, w) => { const [s0, s1] = e.time.split("-"); return w >= 16 ? `${s0}–${s1} ${e.title}` : w >= 9 ? `${s0}–${s1}` : w >= 3 ? s0 : ""; }; // orari sempre HH:MM
   const lane = (k) => {
     if (!byLane[k].length) return ""; // corsie vuote non si mostrano: tutte le righe visibili hanno la stessa altezza
     const rowsEnd = []; // fine dell'ultima barra su ogni riga
@@ -179,7 +179,7 @@ function covListHtml(list) {
 
 /** Scala delle ore, ripetuta su ogni giorno: 7, 9, 12, 16, 22 (le ore critiche in grassetto). */
 const axisHtml = () => `<div class="axis" aria-hidden="true">${[7, 9, 12, 16, 22].map((h) => `<span style="left:${pct(h * 60)}%">${h}</span>`).join("")}</div>`;
-const legendHtml = () => `<div class="legend" aria-label="Colori">${[["f", "francesco"], ["a", "alice"], ["c", "casa"]].map(([k, o]) => `<span><i class="sw ${k}"></i>${esc(NAME[o])}</span>`).join("")}<span><i class="sw prop"></i>Proposta</span><span><i class="sw cnf"></i>Conflitto</span></div>`;
+const legendHtml = () => `<div class="legend" aria-label="Colori">${[["f", "francesco"], ["a", "alice"], ["c", "casa"]].map(([k, o]) => `<span class="lg lg-${k}"><i class="sw ${k}"></i>${esc(NAME[o])}</span>`).join("")}<span class="lg lg-prop"><i class="sw prop"></i>Proposta</span><span class="lg lg-cnf"><i class="sw cnf"></i>Conflitto</span></div>`;
 
 function dayCard(day, cov) {
   const d = new Date(day.date + "T12:00");
@@ -214,7 +214,7 @@ function renderWeek() {
   const confl = markConflicts(w);
   const day = (iso) => cap(new Date(iso + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric" }));
   const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th>Comune</th><th></th><th>Personale</th>${state.canConfirm ? "<th></th>" : ""}</tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td>${stack(c.casa)}</td><td>${CLASH_ICON}</td><td>${stack(c.personal)}</td>${state.canConfirm ? `<td class="act">${rsvCtl(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
-  const alerts = conflictCards + rsvList(confl.ok, day) + (atStart() ? state.alerts.map((a) => `<div class="card alert"><div class="et">Attenzione</div><b>${cap(a.weekday)} ${new Date(a.date + "T12:00").getDate()}</b>: siete entrambi impegnati alle ${a.hours.map((h) => h + ":00").join(" e alle ")}</div>`).join("") : "");
+  const alerts = conflictCards + rsvList(confl.ok, day) + (atStart() ? state.alerts.map((a) => `<div class="card alert"><div class="et">Attenzione</div><b>${cap(a.weekday)} ${new Date(a.date + "T12:00").getDate()}</b>: siete entrambi impegnati alle ${a.hours.map((h) => String(h).padStart(2, "0") + ":00").join(" e alle ")}</div>`).join("") : "");
   const cov = coverageOf(w);
   const toggle = `<div class="me">${viewSeg("vseg")}${cov ? covCtl() : ""}${legendHtml()}</div>`;
   document.querySelector("main").classList.toggle("wide", state.view === "grid");
@@ -288,7 +288,7 @@ function gridWeek(w, cov) {
         return `<div class="gev grp${open ? " open" : ""}${e.items.some((c) => c._conf) ? " cnfg" : ""}" style="top:${top}px;height:${h}px;left:1px;width:calc(100% - 3px)">${head}${rows}</div>`;
       }
       const ov = (e._ov || []).map(([a, z]) => `<u class="ov" style="top:${((a - e.s) / 60) * H}px;height:${((z - a) / 60) * H}px"></u>`).join("");
-      return `<button class="gev o-${OWN[e.owner]}${isProposal(e) ? " prop" : ""}${mark(e)}"${e._note ? ` title="${esc(e._note)}"` : ""} data-d="${day.date}" data-i="${i}" style="top:${top}px;height:${h}px;left:calc(${(e.col / e.n) * 100}% + 1px);width:calc(${100 / e.n}% - 3px)"><b>${e.confirmed ? CHECK_S : ""}${esc(e.title)}</b><small>${esc(e.time)}</small>${ov}</button>`;
+      return `<button class="gev o-${OWN[e.owner]}${isProposal(e) ? " prop" : ""}${mark(e)}"${e._note ? ` title="${esc(e._note)}"` : ""} data-d="${day.date}" data-i="${i}" style="top:${top}px;height:${h}px;z-index:${e.e - e.s < 90 ? 4 : e.e - e.s < 240 ? 3 : 2};left:calc(${(e.col / e.n) * 100}% + 1px);width:calc(${100 / e.n}% - 3px)"><b>${e.confirmed ? CHECK_S : ""}${esc(e.title)}</b><small>${esc(e.time)}</small>${ov}</button>`;
     }).join("");
     // Linea dell'ora corrente come in Google Calendar: marcata con il pallino sul giorno di oggi, sottile sugli altri giorni della settimana.
     const showNow = w.days.some((d) => d.today) && nowMin >= R0 && nowMin <= R1;
@@ -369,13 +369,16 @@ const newsKey = (n) => [n.kind, n.title, n.when, n.at].join("|");
 const readNews = () => { try { return new Set(JSON.parse(localStorage.getItem("newsRead") || "[]")); } catch { return new Set(); } };
 const saveRead = (s) => localStorage.setItem("newsRead", JSON.stringify([...s].slice(-300)));
 const unreadNews = () => { const r = readNews(); return state.news.filter((n) => !r.has(newsKey(n))); };
-function newsCard(n, T) {
-  return `<div class="card k-${n.kind}"><button class="cfm read-btn" data-read="${esc(newsKey(n))}" title="Segna come letta" aria-label="Segna come letta">${CHECK}</button><div class="et">${T[n.kind]} · ${esc(n.at)}</div><h3>${esc(n.title)}</h3><div class="meta">${esc(n.when)}${n.location ? " · " + esc(n.location) : ""}</div>${n.diff ? `<div class="meta">${esc(n.diff)}</div>` : ""}<div class="meta">${esc(n.kind === "new" && n.who ? "Aggiunto da " + NAME[n.who] : "Evento di " + NAME[n.owner])}</div></div>`;
+const KIND_IC = { new: SVG('<path d="M12 5v14M5 12h14"/>', 18), changed: SVG('<path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/>', 18), cancelled: SVG('<path d="M5 5l14 14M19 5L5 19"/>', 18) };
+const KIND_TIP = { new: "Aggiunto", changed: "Modificato", cancelled: "Cancellato" };
+function newsCard(n) {
+  const by = n.kind === "new" && n.who ? n.who : n.owner;
+  return `<div class="card k-${n.kind}"><button class="cfm read-btn" data-read="${esc(newsKey(n))}" title="Segna come letta" aria-label="Segna come letta">${CHECK}</button><div class="et"><span class="kic k-${n.kind}" title="${KIND_TIP[n.kind]}" role="img" aria-label="${KIND_TIP[n.kind]}">${KIND_IC[n.kind]}</span>${esc(n.at)}${by ? whoName(by) : ""}</div><h3>${esc(n.title)}</h3><div class="meta">${esc(n.when)}${n.location ? " · " + esc(n.location) : ""}</div>${n.diff ? `<div class="meta">${esc(n.diff)}</div>` : ""}</div>`;
 }
 function markNews(key, read) {
   const r = readNews(); read ? r.add(key) : r.delete(key); saveRead(r);
   badges();
-  if (state.tab === "news") renderNews(); // lo scorrimento finisce dopo 420 ms: se intanto hai cambiato scheda non la ricopre
+  if (state.tab === "inbox" && inboxTab() === "news") renderNews(); // lo scorrimento finisce dopo 420 ms: se intanto hai cambiato scheda non la ricopre
 }
 function wireSwipe(host) {
   host.querySelectorAll(".swipe").forEach((el) => {
@@ -405,16 +408,107 @@ function wireSwipe(host) {
     el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
   });
 }
+/* ---------- Programma: vista a tabella dei giorni (dopo Elenco) ---------- */
+const IC_HOME = SVG('<path d="M4 11l8-7 8 7M6 10v10h12V10"/>', 16), IC_OFFICE = SVG('<path d="M5 20V4h10v16M15 9h4v11M9 8h2M9 12h2M9 16h2M3 20h18"/>', 16), IC_PIN = SVG('<path d="M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>', 16);
+const placeIc = (p) => (/casa/i.test(p) ? IC_HOME : /ufficio/i.test(p) ? IC_OFFICE : IC_PIN);
+/** Turno critico affidato a chi legge (entrata/uscita scuola, sport): riga evidenziata in cima al giorno. */
+function inboxAssign(o) {
+  const inp = state.cov.input, slot = inp.slots.find((z) => z.id === o.slotId) || {}, child = inp.members.find((m) => m.id === o.childId);
+  const name = `${slot.label || COVERAGE.COVERAGE_TEXT.kind[o.kind] || ""}${child ? " " + child.name : ""}`.trim();
+  return `<div class="ib-row ib-as s-${o.status}" title="${esc(covWhy(o))}"><span class="ib-t">${esc(covTime(o))}</span><span class="ib-ai">${FAM.slotIcon(o.kind)}</span><span class="ib-e"><b>${esc(name)}</b><small>${o.status === "tentative" ? "Assegnato a te · da confermare" : o.forced ? "Hai detto «Ci sono io»" : o.override ? "Assegnato a te per questo giorno" : "Assegnato a te"}</small></span></div>`;
+}
+const IC_COIN = SVG('<circle cx="12" cy="12" r="9"/><path d="M15.5 9a4 4 0 1 0 0 6M7.5 11h5M7.5 13.5h5"/>', 18);
+/** Posso sostituire: il turno e' affidato a una babysitter (compenso) ma io (chi legge) sono libero in quella fascia: risparmio. */
+function inboxSave(o) {
+  const inp = state.cov.input, slot = inp.slots.find((z) => z.id === o.slotId) || {}, child = inp.members.find((m) => m.id === o.childId), sp = inp.support.find((x) => x.id === o.responsible.id);
+  const name = `${slot.label || COVERAGE.COVERAGE_TEXT.kind[o.kind] || ""}${child ? " " + child.name : ""}`.trim();
+  return `<div class="ib-row ib-sv"><span class="ib-t">${esc(covTime(o))}</span><span class="ib-ai">${IC_COIN}</span><span class="ib-e"><b>Puoi sostituire ${esc(sp ? sp.name : "la babysitter")}: ${esc(name)}</b><small>Sei libero: risparmi la babysitter</small></span></div>`;
+}
+const inboxRow = (e) => `<div class="ib-row${e.allDay ? " all" : ""}"><span class="ib-t">${e.allDay ? "" : esc(e.time.replace("-", "–"))}</span><i class="sw ${OWN[e.owner] || "c"}" title="${esc(NAME[e.owner] || "")}"></i><span class="ib-e"><b>${esc(e.title)}</b>${e.location ? `<small>${esc(e.location)}</small>` : ""}</span></div>`;
+function inboxDay(d, mine, save) {
+  const ev = d.events.filter((e) => !e.proposal).sort((a, b) => (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0) || (a.s || 0) - (b.s || 0));
+  const places = (d.places || []).map((p) => `<span class="ib-pl" title="${esc(p)}">${placeIc(p)}<span>${esc(p.replace(/^\P{L}+/u, ""))}</span></span>`).join("");
+  return `<section class="ib-day${d.today ? " today" : ""}"><header><h3>${esc(dayLabel(d.date))}</h3>${d.today ? '<em class="ib-oggi">Oggi</em>' : ""}${places}</header>${(save || []).map(inboxSave).join("")}${(mine || []).map(inboxAssign).join("")}${ev.length ? ev.map(inboxRow).join("") : '<div class="ib-none">Nessun impegno</div>'}</section>`;
+}
+/* ---------- InBox: messaggi in arrivo con il programma di domani e della settimana (come il Telegram del bot) ---------- */
+const IC_DAY = SVG('<path d="M4 5h16v15H4zM4 10h16"/><path d="M9 14h6"/>', 20), IC_WEEK = SVG('<path d="M4 5h16v15H4zM4 10h16M9 5v15M15 5v15"/>', 20);
+const inboxKey = (m) => m.kind + "|" + m.from;
+const readBox = () => { try { return new Set(JSON.parse(localStorage.getItem("inboxRead") || "[]")); } catch { return new Set(); } };
+const addDaysIso = (isoD, n) => { const d = new Date(isoD + "T12:00"); d.setDate(d.getDate() + n); return iso(d); };
+/** Settimana del messaggio: di domenica la prossima, altrimenti quella in corso (lunedi'-domenica). */
+function weekStart() { const d = new Date(), wd = (d.getDay() + 6) % 7; return addDaysIso(iso(d), wd === 6 ? 1 : -wd); }
+const rangeLabel = (days) => { const f = (x) => new Date(x + "T12:00").toLocaleDateString("it-IT", { day: "numeric", month: "short" }).replace(".", ""); return days.length === 1 ? f(days[0].date) : `${f(days[0].date)} – ${f(days[days.length - 1].date)}`; };
+/** Quanti giorni copre il messaggio dei prossimi giorni (da oggi): 1-3, di norma 2. */
+const inboxDays = () => { const n = Number(localStorage.getItem("inboxDays")); return n >= 1 && n <= 3 ? n : 2; };
+async function loadInbox() {
+  const tom = iso(new Date()), wk = weekStart(), nd = inboxDays();
+  const [d, w] = await Promise.all([api(`/api/days?from=${tom}&n=${nd}`), api(`/api/days?from=${wk}&n=7`)]);
+  if (!state.cov && window.FAM && window.COVERAGE) state.cov = await FAM.coverageInput().catch(() => null);
+  const me = SUPA.self && SUPA.self.id;
+  const mineOf = (x) => { // turni critici assegnati a me, per data; e quelli affidati alla babysitter che potrei coprire io
+    const out = {}, save = {};
+    if (me && state.cov && window.COVERAGE && x.days.length) {
+      const inp = { ...state.cov.input, events: x.cov || [] }, today = iso(new Date());
+      for (const o of COVERAGE.computeCoverage(inp, x.days[0].date, x.days.length)) {
+        if (!o.responsible) continue;
+        if (o.responsible.type === "member" && o.responsible.id === me) (out[o.date] = out[o.date] || []).push(o);
+        else if (o.responsible.type === "support" && o.date >= today && (inp.support.find((z) => z.id === o.responsible.id) || {}).kind === "babysitter") { // solo chi ha un compenso: i nonni sono una scelta
+          const mineOcc = COVERAGE.possibleSubstitutes(inp, o.slotId, o.date).find((c) => c.who.type === "member" && c.who.id === me);
+          if (mineOcc && ["covered", "substitute"].includes(mineOcc.occurrence.status) && mineOcc.occurrence.responsible && mineOcc.occurrence.responsible.id === me) (save[o.date] = save[o.date] || []).push(o);
+        }
+      }
+    }
+    return { out, save };
+  };
+  state.inbox = [{ kind: "day", title: nd === 1 ? "Programma di oggi" : `Programma dei prossimi ${nd} giorni`, from: tom, days: d.days, ...mineOf(d) }, { kind: "week", title: "Programma della settimana", from: wk, days: w.days, ...mineOf(w) }];
+}
+const unreadInbox = () => (state.inbox ? state.inbox.filter((m) => !readBox().has(inboxKey(m))).length : 0);
+const inboxTab = () => ["week", "news"].includes(localStorage.getItem("inboxTab")) ? localStorage.getItem("inboxTab") : "day";
+/** Barra a icone dell'InBox: giorni successivi, settimana, novita' (con il numero di quelle non lette). */
+function inboxBar(cur) {
+  const R = readBox(), un = unreadNews().length, inb = state.inbox || [];
+  const t = (k, ic, lab, extra) => `<button type="button" class="ib-tab k-${k}" data-ibtab="${k}" aria-pressed="${k === cur}" title="${lab}" aria-label="${lab}">${ic}<span>${lab}</span>${extra}</button>`;
+  const dot = (k) => { const m = inb.find((x) => x.kind === k); return m && !R.has(inboxKey(m)) && k !== cur ? '<i class="ib-dot"></i>' : ""; };
+  return `<div class="ib-tabs" role="group" aria-label="InBox">${t("day", IC_DAY, "Giorni", dot("day"))}${t("week", IC_WEEK, "Settimana", dot("week"))}${t("news", IC_BELL, "Novità", un ? `<em>${un}</em>` : "")}</div>`;
+}
+function wireInboxTabs() { $("view").querySelectorAll("[data-ibtab]").forEach((b) => b.addEventListener("click", () => { localStorage.setItem("inboxTab", b.dataset.ibtab); renderInbox(); })); }
+const IC_BELL = SVG('<path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>', 20);
+/** Striscia vistosa in cima a Giorni e Settimana: cosa e' stato aggiunto, spostato o cancellato dopo l'ultimo riepilogo. */
+function newsStrip() {
+  const un = unreadNews(); if (!un.length) return "";
+  const by = { new: 0, changed: 0, cancelled: 0 }; un.forEach((n) => by[n.kind]++);
+  return `<button type="button" class="ib-news" data-ibtab="news" title="Vai alle novità">${["new", "changed", "cancelled"].filter((k) => by[k]).map((k) => `<span class="nk k-${k}">${KIND_IC[k]}<b>${by[k]}</b><small>${KIND_TIP[k]}</small></span>`).join("")}</button>`;
+}
+function inboxMsg(m) {
+  const days = state.hideOwner.size ? m.days.map((d) => ({ ...d, events: d.events.filter((e) => !state.hideOwner.has(e.owner)) })) : m.days;
+  return `<section class="ib-msg k-${m.kind}"><div class="ib-head"><b>${esc(m.title)}</b><small>${esc(rangeLabel(days))}</small></div><div class="ib-body">${days.map((d) => inboxDay(d, m.out[d.date], m.save[d.date])).join("")}</div></section>`;
+}
+function markInboxRead(m) {
+  const r = readBox(); if (r.has(inboxKey(m))) return;
+  r.add(inboxKey(m)); localStorage.setItem("inboxRead", JSON.stringify([...r].slice(-100)));
+}
+async function renderInbox() {
+  $("title").textContent = "InBox"; $("subtitle").textContent = "";
+  if (inboxTab() === "news") return renderNews();
+  if (!state.inbox) { $("view").innerHTML = '<div class="empty"><b>…</b></div>'; try { await loadInbox(); } catch (e) { if (state.tab === "inbox") $("view").innerHTML = `<div class="empty"><b>Non disponibile</b>${esc(e.message === "LOGIN" ? "Accedi per vedere i messaggi." : "Riprova tra poco.")}</div>`; return; } }
+  if (state.tab !== "inbox") return;
+  const cur = inboxTab(), m = state.inbox.find((x) => x.kind === cur);
+  const nd = inboxDays(), cnt = cur === "day" ? `<div class="mseg ib-n" role="group" aria-label="Quanti giorni">${[1, 2, 3].map((n) => `<button type="button" data-ibn="${n}" aria-pressed="${n === nd}" title="${n === 1 ? "Solo oggi" : `Oggi e i ${n - 1} success${n === 2 ? "ivo" : "ivi"}`}"><b>${n}</b></button>`).join("")}</div>` : "";
+  $("view").innerHTML = `<div class="ib-bar">${inboxBar(cur)}${cnt}</div>${newsStrip()}${inboxMsg(m)}`;
+  $("view").querySelectorAll("[data-ibn]").forEach((b) => b.addEventListener("click", () => { localStorage.setItem("inboxDays", b.dataset.ibn); state.inbox = null; renderInbox(); }));
+  wireInboxTabs();
+  markInboxRead(m); badges();
+}
 function renderNews() {
-  $("title").textContent = "Novità";
+  $("title").textContent = "InBox";
   $("subtitle").textContent = "Cosa è cambiato dal settimanale di sabato";
-  const T = { new: "Aggiunto", changed: "Modificato", cancelled: "Cancellato" };
   const r = readNews(), fresh = state.news.filter((n) => !r.has(newsKey(n))), seen = state.news.filter((n) => r.has(newsKey(n)));
   const done = seen.length ? `<details class="gone readfold"${state.readOpen ? " open" : ""} id="read-fold"><summary>${CHECK}<span>Lette</span><em>${seen.length}</em></summary>${seen.map((n) =>
     `<div class="gone-row"><span><b>${esc(n.title)}</b><small>${esc(n.when)}</small></span><button class="cfm" data-unread="${esc(newsKey(n))}" title="Riporta tra le novità" aria-label="Riporta tra le novità">${RESTORE}</button></div>`).join("")}</details>` : "";
-  $("view").innerHTML = (fresh.length
-    ? fresh.map((n) => `<div class="swipe" data-key="${esc(newsKey(n))}"><div class="swipe-bg">${CHECK}${CHECK}</div>${newsCard(n, T)}</div>`).join("")
+  $("view").innerHTML = `<div class="ib-bar">${inboxBar("news")}</div>` + (fresh.length
+    ? fresh.map((n) => `<div class="swipe" data-key="${esc(newsKey(n))}"><div class="swipe-bg">${CHECK}${CHECK}</div>${newsCard(n)}</div>`).join("")
     : `<div class="empty"><b>Nessuna novità</b>${seen.length ? "Hai letto tutto." : "Gli eventi aggiunti, spostati o cancellati dopo il settimanale compaiono qui."}</div>`) + done;
+  wireInboxTabs();
   wireSwipe($("view"));
   $("view").querySelectorAll("[data-read]").forEach((b) => b.addEventListener("click", () => markNews(b.dataset.read, true)));
   $("view").querySelectorAll("[data-unread]").forEach((b) => b.addEventListener("click", () => markNews(b.dataset.unread, false)));
@@ -471,18 +565,19 @@ function renderProps() {
 function badges() {
   const n = unreadNews().length;
   const p = (state.props && state.props.items && state.me ? state.props.items.filter((x) => x.status === "pending" && x.by !== state.me).length : 0) + state.cal.filter((x) => !x.confirmed).length;
-  for (const [id, v] of [["badge-news", n], ["badge-props", p]]) { $(id).hidden = !v; $(id).textContent = v; }
+  for (const [id, v] of [["badge-props", p], ["badge-inbox", unreadInbox() + n]]) { $(id).hidden = !v; $(id).textContent = v; }
 }
 
 function render() {
+  document.body.dataset.view = state.view;
   document.body.dataset.tab = state.tab; // da 1200px le pagine senza calendario stanno al centro (styles.css)
   if (state.tab !== "week") document.querySelector("main").classList.remove("wide");
   $("prev").hidden = $("next").hidden = state.tab !== "week";
   if (state.tab !== "week") { $("rail").innerHTML = ""; renderViewBar(); }
-  if (state.tab !== "week") { { const t = { news: "Novità", props: "Proposte", family: "Famiglia" }[state.tab] || ""; setNavRange(t, t, 0); } $("today").hidden = true; }
+  if (state.tab !== "week") { { const t = { inbox: "InBox", props: "Proposte", family: "Famiglia" }[state.tab] || ""; setNavRange(t, t, 0); } $("today").hidden = true; }
   document.querySelectorAll(".schede button").forEach((b) => b.setAttribute("aria-current", b.dataset.tab === state.tab ? "page" : "false"));
   if (state.tab === "week" && state.week) renderWeek();
-  else if (state.tab === "news") renderNews();
+  else if (state.tab === "inbox") renderInbox();
   else if (state.tab === "props") renderProps();
   else if (state.tab === "family" && window.FAM) FAM.render(); // pagina Famiglia (setup.js), dal menu
   badges();
@@ -543,7 +638,7 @@ document.addEventListener("click", async (ev) => {
   if (t.id === "today") { state.dayOff = 0; state.offset = 0; state.week = null; return loadAll(); }
   if (t.dataset.tab && t.dataset.tab !== state.tab && $("ev").open) $("ev").close(); // il pannello a destra non resta su un'altra scheda
   if (t.dataset.tab === "family") return window.FAM && FAM.open("all");
-  if (t.dataset.tab) { state.tab = t.dataset.tab; if (state.tab === "week" && !state.week) return loadAll(); return render(); }
+  if (t.dataset.tab) { state.tab = t.dataset.tab; if (state.tab === "inbox") state.inbox = null; /* dati freschi a ogni apertura */ if (state.tab === "week" && !state.week) return loadAll(); return render(); }
   if (t.classList.contains("dayhead")) {
     const day = t.closest(".day"), d = day.dataset.date, isOpen = day.classList.toggle("open");
     state.open.delete(d); state.open.delete("-" + d);
@@ -814,3 +909,16 @@ document.addEventListener("fam-changed", async () => {
   // pannello del turno aperto: si aggiorna (chi copre, giorni, ora); se il turno non c'e' piu' in quel giorno si chiude
   if ($("ev").open && state.evKey) { if (state.covOcc && state.covOcc[state.evKey]) showCoverage(state.evKey); else $("ev").close(); }
 });
+
+/* Collegamento diretto all'InBox (tocco sulla notifica): #inbox apre i prossimi giorni, #inbox/week la settimana. */
+function openFromHash() {
+  const m = /^#inbox(?:\/(day|week))?$/.exec(location.hash);
+  if (!m) return false;
+  localStorage.setItem("inboxTab", m[1] || "day");
+  state.tab = "inbox"; state.inbox = null;
+  history.replaceState(null, "", location.pathname + location.search); // il collegamento si consuma: ricaricando non ci riporta qui
+  return true;
+}
+openFromHash();
+addEventListener("hashchange", () => { if (openFromHash()) render(); });
+navigator.serviceWorker && navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.type === "open" && typeof e.data.hash === "string") { location.hash = e.data.hash; } });

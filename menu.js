@@ -48,7 +48,7 @@ function sections() {
     { title: "Notifiche", rows: [
       `<button class="mrow mact" data-m="push" role="menuitemcheckbox" aria-checked="${pushOn}" ${pushOk ? "" : "disabled"}>
          <span class="mic">${I.bell}</span><span class="mtx">Notifiche su questo dispositivo<small>${mesc(pushNote)}</small></span><span class="mswitch" aria-hidden="true" data-on="${pushOn}"></span></button>`,
-      `<button class="mrow mact" disabled><span class="mic">${I.moonclock}</span><span class="mtx">Silenzio notturno e riepilogo<small>In arrivo</small></span></button>`,
+      `<button class="mrow mact" data-m="prefs" role="menuitem" ${logged ? "" : "disabled"}><span class="mic">${I.moonclock}</span><span class="mtx">Orari e riepiloghi<small>InBox · silenzio notturno</small></span></button>`,
     ] },
     { title: "Famiglia", rows: [
       `<button class="mrow mact" data-m="family" role="menuitem"><span class="mic">${I.family}</span><span class="mtx">Famiglia<small>Persone · supporto · auto · turni · calendari</small></span></button>`,
@@ -87,6 +87,7 @@ document.addEventListener("click", async (ev) => {
   if (t.dataset.themeSet) { applyThemeChoice(t.dataset.themeSet); if (typeof state !== "undefined") state.theme = t.dataset.themeSet; return renderMenu(); }
   try {
     if (t.dataset.m === "family" || t.dataset.m === "wizard") { setOpen(false); return window.FAM && FAM.open(t.dataset.m === "wizard" ? "wizard" : "all"); }
+    if (t.dataset.m === "prefs") { setOpen(false); return openPrefs(); }
     if (t.dataset.m === "login") return window.SUPA && SUPA.login();
     if (t.dataset.m === "logout") return SUPA.logout();
     if (t.dataset.m === "push") { if (menuState.push === "attive") await SUPA.disablePush(); else await SUPA.enablePush(); }
@@ -99,3 +100,36 @@ document.addEventListener("keydown", (ev) => {
 
 renderMenu();
 refreshMenu();
+
+/* ---------- Pannello preferenze notifiche (InBox, avviso «Puoi sostituire», silenzio) ---------- */
+async function openPrefs() {
+  let dlg = document.getElementById("prefs");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "prefs"; document.body.appendChild(dlg); }
+  dlg.innerHTML = '<form method="dialog" class="prefs"><h2>Orari e riepiloghi</h2><p class="hint">…</p></form>';
+  dlg.showModal();
+  let p;
+  try { p = await SUPA.prefs(); } catch (e) { dlg.innerHTML = `<form method="dialog" class="prefs"><h2>Orari e riepiloghi</h2><p class="form-error" role="alert">${mesc(e.message)}</p><div class="actions"><button class="btn">Chiudi</button></div></form>`; return; }
+  const sw = (k, label, sub) => `<label class="pf-sw"><input type="checkbox" name="${k}" ${p[k] ? "checked" : ""}><span class="pf-t"><b>${label}</b>${sub ? `<small>${sub}</small>` : ""}</span><i class="mswitch" aria-hidden="true"></i></label>`;
+  const tm = (k, label) => `<label class="pf-tm">${label}<input type="time" name="${k}" value="${p[k]}" required></label>`;
+  dlg.innerHTML = `<form method="dialog" class="prefs" id="prefs-form"><h2>Orari e riepiloghi</h2>
+    <section class="pf">${sw("inbox_day_on", "Programma dei prossimi giorni", "Ogni giorno, con i tuoi turni")}
+      <div class="pf-row">${tm("inbox_day_at", "Alle")}<span class="pf-days"><small>Giorni</small><span class="mseg" role="group" aria-label="Giorni coperti">${[1, 2, 3].map((n) => `<button type="button" data-pfd="${n}" aria-pressed="${n === p.inbox_day_days}" title="${n === 1 ? "Solo oggi" : `Oggi e ${n - 1 === 1 ? "domani" : "i prossimi " + (n - 1)}`}"><b>${n}</b></button>`).join("")}</span></span></div></section>
+    <section class="pf">${sw("inbox_week_on", "Programma della settimana", "Ogni domenica, per la settimana che arriva")}
+      <div class="pf-row">${tm("inbox_week_at", "Alle")}</div></section>
+    <section class="pf">${sw("swap_on", "Puoi sostituire", "Subito, se sei libero e c'è la babysitter")}</section>
+    <section class="pf"><div class="pf-h">Silenzio notturno</div><div class="pf-row">${tm("quiet_start", "Dalle")}${tm("quiet_end", "Alle")}</div></section>
+    <p class="form-error" id="pf-err" role="alert"></p>
+    <div class="actions"><button type="button" class="btn" id="pf-cancel">Annulla</button><button type="submit" class="btn primary">Salva</button></div></form>`;
+  let days = p.inbox_day_days;
+  dlg.querySelectorAll("[data-pfd]").forEach((b) => b.addEventListener("click", () => { days = Number(b.dataset.pfd); dlg.querySelectorAll("[data-pfd]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }));
+  dlg.querySelector("#pf-cancel").addEventListener("click", () => dlg.close());
+  dlg.querySelector("#prefs-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const f = new FormData(ev.target), v = (k) => f.get(k), on = (k) => f.has(k);
+    try {
+      await SUPA.savePrefs({ inbox_day_on: on("inbox_day_on"), inbox_day_at: v("inbox_day_at"), inbox_day_days: days, inbox_week_on: on("inbox_week_on"), inbox_week_at: v("inbox_week_at"), swap_on: on("swap_on"), quiet_start: v("quiet_start"), quiet_end: v("quiet_end") });
+      localStorage.setItem("inboxDays", String(days)); // lo stesso numero di giorni anche nella scheda InBox
+      dlg.close();
+    } catch (e) { dlg.querySelector("#pf-err").textContent = e.message; }
+  });
+}

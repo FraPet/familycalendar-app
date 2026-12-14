@@ -98,7 +98,7 @@ main { max-width: 1240px; margin: auto; padding: 20px clamp(12px, 2.4vw, 32px) 5
 .gev { position: absolute; z-index: 2; display: block; overflow: hidden; text-align: left; padding: 2px 6px; font: inherit; }
 .gev b { display: block; font: 600 12.5px/1.2 var(--font); }
 .gev small { display: block; font: 500 11px var(--font); color: var(--dim); }
-.gev:hover { z-index: 5; outline: 2px solid var(--ink); }
+.gev:hover { outline: 2px solid var(--ink); } /* niente z-index al passaggio: un evento lungo non deve coprire quelli piu' brevi sotto di lui */
 .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 12px 0 0; font-size: 13px; color: var(--dim); }
 .legend span { padding: 1px 8px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-left: 5px solid var(--o); }
 .legend .hitkey { border-left-color: var(--gold); color: var(--dim); }
@@ -548,7 +548,10 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
 .navrange { display: none; }
 .util.oggi { border: 1px solid #fff; padding: 4px 10px; font: 600 12px var(--font); letter-spacing: .1em; text-transform: uppercase; justify-self: end; }
 .util.oggi:hover { text-decoration: none; background: #fff2; }
-.schede .ti { display: none; }
+.schede .ti { display: block; }
+.schede > button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } /* solo icone: il nome resta per lettori di schermo e suggerimento */
+.schede > button { position: relative; display: inline-flex; align-items: center; }
+.schede > button[aria-current="page"] { text-decoration: none; border-bottom: 3px solid #fff; padding-bottom: 8px; }
 @media (min-width: 701px) {
   .util.oggi { grid-column: 1; grid-row: 1; justify-self: start; margin-left: 78px; }
   /* con «Oggi» visibile (fuori dalla settimana corrente) «succ.» finiva su una seconda riga: posti fissi nella prima */
@@ -564,7 +567,7 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
   .schede > button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 56px; padding: 8px 0 7px; color: var(--dim); font: 500 11px/1 var(--font); text-decoration: none; }
   .schede > button:hover { text-decoration: none; }
   .schede > button .ti { display: block; }
-  .schede > button[aria-current="page"] { color: var(--ink); font-weight: 800; text-decoration: none; }
+  .schede > button[aria-current="page"] { color: var(--ink); font-weight: 800; text-decoration: none; border-bottom: 0; padding-bottom: 7px; }
   .schede > button[aria-current="page"]::before { content: ""; position: absolute; top: -1px; left: 25%; right: 25%; height: 3px; background: var(--accent); }
   .schede > button em { position: absolute; top: 5px; left: calc(50% + 6px); margin: 0; }
   /* l'icona del profilo resta in alto a destra, nella barra nera */
@@ -700,4 +703,111 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
   body[data-tab]:not([data-tab="week"]) #rail { display: none; }
   body[data-tab]:not([data-tab="week"]) .shell main { max-width: 824px; margin: 0 auto; }
   body[data-tab]:not([data-tab="week"]) .railtoggle { visibility: hidden; }
+  /* Elenco e Programma sono colonne strette come le altre pagine: restano al centro dello spazio disponibile */
+  body[data-tab="week"][data-view="list"] .shell main { max-width: 824px; margin: 0 auto; }
 }
+
+/* ---------- InBox dentro Novita': barra a icone, icone dei tipi, tabella del programma ---------- */
+.et { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.kic { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--ink); color: var(--ink); }
+.kic.k-new { background: var(--c); color: #000; border-color: var(--c); }
+.kic.k-changed { background: var(--gold); color: #000; border-color: var(--gold); }
+.kic.k-cancelled { background: var(--red); color: #fff; border-color: var(--red); }
+.ib-body { max-width: 760px; }
+.ib-day { border: 1px solid var(--ink); background: var(--panel); margin-bottom: 12px; }
+.ib-day.today { outline: 2px solid var(--ink); outline-offset: 1px; }
+.ib-day header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; background: var(--ink); color: var(--bg); }
+.ib-day h3 { margin: 0; font: 800 16px var(--font); letter-spacing: -.01em; }
+.ib-oggi { font: 800 11px var(--font); font-style: normal; letter-spacing: .1em; text-transform: uppercase; background: var(--gold); color: #000; padding: 1px 6px; }
+.ib-pl { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font: 600 13px var(--font); }
+.ib-row { display: grid; grid-template-columns: 92px 14px 1fr; align-items: baseline; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.ib-row:first-of-type { border-top: 0; }
+.ib-t { font: 700 14px var(--font); font-variant-numeric: tabular-nums; }
+.ib-row .sw { align-self: center; }
+.ib-e b { font: 600 15px var(--font); }
+.ib-e small { display: block; color: var(--dim); font-size: 13px; }
+.ib-none { padding: 10px 12px; color: var(--dim); }
+@media (max-width: 700px) { .ib-row { grid-template-columns: 78px 12px 1fr; } }
+
+/* messaggi dell'InBox */
+.ib-msg { max-width: 760px; margin-bottom: 14px; }
+.ib-msg > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; padding: 8px 0; border-top: 2px solid var(--ink); }
+.ib-msg > summary::-webkit-details-marker { display: none; }
+.ib-msg > summary b { font: 800 18px var(--font); letter-spacing: -.01em; }
+.ib-msg > summary small { color: var(--dim); font-size: 13px; }
+.ib-ic { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--ink); }
+.ib-msg.unread .ib-ic { background: var(--ink); color: var(--bg); }
+.ib-dot { margin-left: auto; width: 10px; height: 10px; background: var(--gold); }
+.ib-msg:not([open]) > summary { margin-bottom: 0; }
+
+/* colori per tipo di messaggio: domani = arancio, settimana = verde acqua */
+.ib-msg.k-day { --k: var(--accent); } .ib-msg.k-week { --k: var(--c); }
+.ib-msg > summary { border-top: 4px solid var(--k); }
+.ib-ic { border-color: var(--k); color: var(--k); }
+.ib-msg.unread .ib-ic { background: var(--k); color: #fff; }
+.ib-msg .ib-day header { background: var(--k); color: #fff; }
+.ib-msg .ib-day.today { outline-color: var(--k); }
+.ib-as { background: var(--soft); border-left: 4px solid var(--k, var(--accent)); }
+.ib-as.s-uncovered, .ib-as.s-tentative { border-left-color: var(--gold); }
+.ib-ai { display: inline-grid; place-items: center; align-self: center; width: 14px; }
+
+/* InBox a due schede: giornate successive / settimana */
+.ib-tabs { display: flex; margin-bottom: 14px; }
+.ib-tab { position: relative; display: grid; place-items: center; width: 56px; height: 40px; background: none; border: 1px solid var(--ink); margin-left: -1px; color: var(--ink); cursor: pointer; }
+.ib-tab:first-child { margin-left: 0; }
+.ib-tab.k-day { --k: var(--accent); } .ib-tab.k-week { --k: var(--c); }
+.ib-tab[aria-pressed="true"] { background: var(--k); border-color: var(--k); color: #fff; }
+.ib-tab .ib-dot { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; margin: 0; }
+.ib-head { display: flex; align-items: baseline; gap: 10px; padding: 8px 0; border-top: 4px solid var(--k); }
+.ib-head b { font: 800 18px var(--font); letter-spacing: -.01em; }
+.ib-head small { color: var(--dim); font-size: 13px; }
+
+/* assegnazioni (turni di chi legge): viola, diverso da domani (arancio), settimana (verde acqua), persone e conflitti */
+:root { --as: #6d28d9; }
+:root[data-theme="dark"] { --as: #b79cff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --as: #b79cff; } }
+.ib-as { background: color-mix(in srgb, var(--as) 16%, var(--panel)); border-left: 6px solid var(--as); }
+.ib-as .ib-t, .ib-as .ib-ai { color: var(--as); }
+.ib-as .ib-e small { color: var(--as); font-weight: 700; }
+.ib-as.s-uncovered, .ib-as.s-tentative { border-left-style: dashed; border-left-color: var(--as); }
+.ib-tab { width: auto; padding: 0 16px; gap: 8px; grid-auto-flow: column; font: 700 14px var(--font); }
+.ib-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; } .ib-bar .ib-tabs { margin: 0; }
+.ib-n b { font: 800 14px var(--font); }
+
+/* novita' dentro l'InBox: segni vistosi per aggiunte, modifiche e cancellazioni */
+.ib-tab em { font: 800 11px var(--font); font-style: normal; background: var(--gold); color: #000; padding: 0 5px; }
+.ib-tab.k-news { --k: var(--red); }
+.ib-news { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; max-width: 760px; margin-bottom: 14px; padding: 8px; background: none; border: 2px solid var(--ink); cursor: pointer; color: var(--ink); text-align: left; }
+.ib-news .nk { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font: 700 14px var(--font); }
+.ib-news .nk b { font: 800 18px var(--font); } .ib-news .nk small { font: 700 13px var(--font); }
+.nk.k-new { background: var(--c); color: #fff; } .nk.k-changed { background: var(--gold); color: #000; } .nk.k-cancelled { background: var(--red); color: #fff; }
+.card.k-new { background: color-mix(in srgb, var(--c) 14%, var(--panel)); border-left-width: 10px; }
+.card.k-changed { background: color-mix(in srgb, var(--gold) 22%, var(--panel)); border-left-width: 10px; }
+.card.k-cancelled { background: color-mix(in srgb, var(--red) 16%, var(--panel)); border-left-width: 10px; }
+.card.k-cancelled h3 { text-decoration: line-through; text-decoration-thickness: 2px; }
+.kic { width: 30px; height: 30px; }
+/* posso sostituire: sono libero e il turno e' affidato a una figura di supporto */
+:root { --sv: #15803d; } :root[data-theme="dark"] { --sv: #4ade80; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sv: #4ade80; } }
+.ib-sv { background: color-mix(in srgb, var(--sv) 16%, var(--panel)); border-left: 6px solid var(--sv); }
+.ib-sv .ib-t, .ib-sv .ib-ai { color: var(--sv); } .ib-sv .ib-e small { color: var(--sv); font-weight: 700; }
+
+/* legenda: bordo del colore della voce (la proposta e' tratteggiata come negli eventi) */
+.legend .lg { border: 2px solid var(--lc); padding: 2px 9px; background: var(--panel); }
+.legend .lg-f { --lc: var(--f); } .legend .lg-a { --lc: var(--a); } .legend .lg-c { --lc: var(--casa); }
+.legend .lg-prop { --lc: var(--ink); border-style: dashed; }
+.legend .lg-cnf { --lc: var(--red); }
+
+/* pannello preferenze notifiche */
+.prefs .pf { border-top: 2px solid var(--ink); padding-top: 10px; display: grid; gap: 8px; }
+.pf-sw { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.pf-sw input { position: absolute; opacity: 0; }
+.pf-t { flex: 1; } .pf-t b { display: block; font: 700 15px var(--font); } .pf-t small { color: var(--dim); font-size: 13px; }
+.pf-sw .mswitch { flex: none; }
+.pf-sw input:checked + .pf-t + .mswitch { background: var(--ink); }
+.pf-sw input:checked + .pf-t + .mswitch::after { left: 18px; background: var(--bg); }
+.pf-sw input:focus-visible + .pf-t + .mswitch { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pf-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: end; }
+.pf-tm { display: grid; gap: 4px; font: 600 13px var(--font); color: var(--dim); } .pf-tm input { font: 600 18px var(--font); font-variant-numeric: tabular-nums; }
+.pf-days { display: grid; gap: 4px; font: 600 13px var(--font); color: var(--dim); } .pf-days .mseg b { font: 800 14px var(--font); }
+.pf-h { font: 700 15px var(--font); }

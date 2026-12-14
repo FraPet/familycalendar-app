@@ -1,5 +1,5 @@
 // Salva la pagina per aprirla anche offline; i dati (/api e Supabase) si chiedono sempre alla rete.
-const CACHE = "agenda-v84";
+const CACHE = "agenda-v85";
 // Percorsi relativi alla cartella dell'app: funziona sia su localhost sia in una sottocartella (GitHub Pages).
 const BASE = self.registration.scope;
 // Libreria Supabase a versione fissa (la stessa di index.html): senza di lei, offline la pagina resta senza dati e senza menu.
@@ -36,7 +36,8 @@ self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const url = inScope(e.notification.data && e.notification.data.url);
   e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-    for (const c of list) if (c.url.startsWith(BASE) && "focus" in c) return c.focus(); // una finestra dell'app gia' aperta
+    const hash = (url.split("#")[1] ? "#" + url.split("#")[1] : "");
+    for (const c of list) if (c.url.startsWith(BASE) && "focus" in c) { if (hash) c.postMessage({ type: "open", hash }); return c.focus(); } // una finestra dell'app gia' aperta
     return clients.openWindow(url);
   }));
 });

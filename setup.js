@@ -224,7 +224,7 @@
   /** Persona: iniziali su fondo del suo colore (componente) o con il solo bordo (figura di supporto, senza account). */
   const whoM = (m, big) => (m ? `<i class="fm-who${big ? " big" : ""}" style="--o:${memberColor(m)}" title="${x(m.name)}">${x(ini(m.name))}</i>` : "");
   const whoS = (s, big) => (s ? `<i class="fm-who sup${big ? " big" : ""}" style="--o:${supColor(s)}" title="${x(s.name)}">${x(ini(s.name))}</i>` : "");
-  const t5 = (t) => String(t || "").slice(0, 5).replace(/^0(\d)/, "$1");
+  const t5 = (t) => String(t || "").slice(0, 5);
   const daysHtml = (ds) => `<span class="fm-days" aria-label="Giorni">${DAYS.map((l, i) => `<i class="${(ds || []).includes(i + 1) ? "on" : ""}">${l}</i>`).join("")}</span>`;
   const dmy = (iso) => { const [, m, d] = String(iso).split("-"); return `${d}/${m}`; };
   const range = (a, b) => (a === b ? dmy(a) : `${dmy(a)}–${dmy(b)}`);
@@ -762,7 +762,7 @@
         input: {
           timezone: d.timezone || "Europe/Rome",
           members: d.members.map((m) => ({ id: m.id, name: m.name, role: m.role })),
-          support: d.support_people.map((p) => ({ id: p.id, name: p.name, availability: availOf(p.id).map((a) => ({ weekdays: a.weekdays, starts: hh(a.starts), ends: hh(a.ends) })) })),
+          support: d.support_people.map((p) => ({ id: p.id, name: p.name, kind: p.kind, availability: availOf(p.id).map((a) => ({ weekdays: a.weekdays, starts: hh(a.starts), ends: hh(a.ends) })) })),
           vehicles: d.vehicles.map((v) => ({ id: v.id, name: v.name })),
           slots: d.critical_slots.concat(draftSlots(d)).map((s) => ({ id: s.id, childId: s.child_id, kind: s.kind, label: s.label || "", weekdays: s.weekdays, at: hh(s.at), location: s.location || "",
             travelMinutes: +s.travel_minutes || 0, needsCar: !!s.needs_car || !!s.vehicle_id, vehicleId: s.vehicle_id || null, validFrom: s.valid_from || null, validTo: s.valid_to || null })),
