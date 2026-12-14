@@ -6,7 +6,7 @@ const who = (o) => (INITIAL[o] ? `<i class="who o-${{ francesco: "f", alice: "a"
 /** Variante con nome intero (visibile da desktop, solo iniziale su telefono). */
 const whoName = (o) => (INITIAL[o] ? `<i class="who wn o-${{ francesco: "f", alice: "a", casa: "c" }[o]}"><b>${INITIAL[o]}</b><span>${{ francesco: "rancesco", alice: "lice", casa: "asa" }[o]}</span></i>` : "");
 const NAME = { francesco: "Francesco", alice: "Alice", casa: "Casa" };
-const state = { canConfirm: false, selfKey: "", view: localStorage.getItem("view") || "grid", tab: "week", offset: 0, dayOff: 0, theme: localStorage.getItem("theme") || "auto", open: new Set(), me: localStorage.getItem("me") || "", week: null, alerts: [], news: [], props: null, cal: [], dismissed: [], openGroups: new Set() };
+const state = { canConfirm: false, selfKey: "", view: localStorage.getItem("view") || "grid", tab: "week", offset: 0, dayOff: 0, theme: localStorage.getItem("theme") || "auto", open: new Set(), me: localStorage.getItem("me") || "", week: null, alerts: [], news: [], props: null, cal: [], dismissed: [], openGroups: new Set(), rsvOpen: false };
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
 /** Giorni mostrati nella griglia (3 o 7); su telefono parte da 3 come Google Calendar. */
 const gridSpan = () => Number(localStorage.getItem("span")) || 3;
@@ -58,8 +58,8 @@ function lanes(day) {
       let row = rowsEnd.findIndex((end) => end <= b.l + 0.01);
       if (row < 0) row = rowsEnd.length;
       rowsEnd[row] = b.r;
-      const w = Math.max(b.r - b.l, 1.5), tip = `${b.e.time} ${b.e.title}${b.e.location ? " · " + b.e.location : ""}`;
-      return `<i class="${isProposal(b.e) ? "prop" : ""}${b.e._conf ? " cnf" : ""}" style="left:${b.l}%;width:${w}%;top:${row * 26}px" title="${esc(tip)}"><span>${esc(label(b.e, w))}</span></i>`;
+      const w = Math.max(b.r - b.l, 1.5), tip = `${b.e.time} ${b.e.title}${b.e.location ? " · " + b.e.location : ""}${b.e._note ? " — " + b.e._note : ""}`;
+      return `<i class="${isProposal(b.e) ? "prop" : ""}${mark(b.e)}" style="left:${b.l}%;width:${w}%;top:${row * 26}px" title="${esc(tip)}"><span>${esc(label(b.e, w))}</span></i>`;
     }).join("");
     return `<div class="lane ${k}" style="height:${Math.max(rowsEnd.length, 1) * 26 - 2}px">${bars}</div>`;
   };
@@ -81,15 +81,22 @@ const delCtl = (id) => (state.canConfirm && id ? `<button class="cfm del" data-d
 const confirmCtl = (id, extra = "") => (state.canConfirm && id ? `<div class="cfm-row" role="group" aria-label="Conferma">${[["mine", state.selfKey, "mia"], ["casa", "casa", "comune"]].map(([k, o, l]) =>
   `<button class="cfm" data-cfm="${k}" data-ev="${id}" title="Conferma: ${l}">${CHECK}${who(o)}<small>${l}</small></button>`).join("")}${extra}</div>` : "");
 const confirmedCtl = (eventId, owner, extra = "") => `<div class="cfm-row"><span class="cfm-ok" title="Confermata">${CHECK}${who(owner)}</span>${state.canConfirm ? `<button class="cfm undo" data-uncfm="${eventId}" title="Annulla conferma" aria-label="Annulla conferma">${UNDO}</button>` : ""}${extra}</div>`;
+/** Conflitto gestito solo nell'app: spunta; primo tocco la arma ("Gestito?"), il secondo salva. Annulla dalla voce "Gestiti". */
+const rsvCtl = (c) => (state.canConfirm && c.casa.id && c.personal.id ? `<input class="rnote" maxlength="80" placeholder="Nota" aria-label="Nota" enterkeyhint="done"><button class="cfm rsv" data-rsv="${c.casa.id}|${c.personal.id}" title="Gestito" aria-label="Segna come gestito">${CHECK}</button>` : "");
+const rsvList = (ok, day) => ok.length ? `<details class="gone rsv"${state.rsvOpen ? " open" : ""}><summary>${CHECK}<span>Gestiti</span><em>${ok.length}</em></summary>${ok.map((c) =>
+  `<div class="gone-row"><b class="d">${day(c.date)}</b><span class="pair">${stack(c.casa)}${CLASH_ICON}${stack(c.personal)}${c.note ? `<span class="rn">${esc(c.note)}</span>` : ""}</span>${c.by ? who(c.by) : ""}${state.canConfirm ? `<button class="cfm" data-unrsv="${c.rows.map((r) => r.join(",")).join(";")}" title="Annulla" aria-label="Annulla gestito">${UNDO}</button>` : ""}</div>`).join("")}</details>` : "";
 const clashRow = (list) => `<div class="chips">${CLASH_ICON}${list.map(chip).join("")}</div>`;
 
-/** Conflitti: un impegno di Casa che si sovrappone a uno personale (Francesco o Alice). Marca gli eventi (_conf) e restituisce l'elenco per l'avviso. */
+/** Conflitti: un impegno di Casa che si sovrappone a uno personale (Francesco o Alice). Marca gli eventi (_conf) e restituisce l'elenco per l'avviso.
+ *  Le coppie segnate come gestite (w.resolved, per chiave indipendente dalla copia) non contano: gli eventi hanno solo il segno neutro (_ok). */
 function markConflicts(w) {
-  const out = [];
+  const out = [], ok = [], R = w.resolved || {};
   for (const day of w.days) {
     const timed = day.events.filter((e) => !e.allDay && !isProposal(e));
     for (const c of timed.filter((e) => e.owner === "casa")) {
       for (const p of timed.filter((e) => e.owner !== "casa" && e.s < c.e && c.s < e.e)) {
+        const r = c.k && p.k && window.SUPA ? R[SUPA.pairKey(c.k, p.k)] : null;
+        if (r) { c._ok = p._ok = true; if (r.note) { c._note = [c._note, r.note].filter(Boolean).join(" · "); p._note = [p._note, r.note].filter(Boolean).join(" · "); } ok.push({ date: day.date, casa: c, personal: p, rows: r.rows, by: r.by, note: r.note }); continue; }
         c._conf = p._conf = true;
         const a = Math.max(c.s, p.s), z = Math.min(c.e, p.e);
         (c._ov = c._ov || []).push([a, z]); (p._ov = p._ov || []).push([a, z]);
@@ -97,8 +104,11 @@ function markConflicts(w) {
       }
     }
   }
+  out.ok = ok;
   return out;
 }
+/** Classe del segno sull'evento: rosso se resta almeno un conflitto, altrimenti neutro se ha solo coppie gestite. */
+const mark = (e) => (e._conf ? " cnf" : e._ok ? " okc" : "");
 
 /** Scala delle ore, ripetuta su ogni giorno: 7, 9, 12, 16, 22 (le ore critiche in grassetto). */
 const axisHtml = () => `<div class="axis" aria-hidden="true">${[7, 9, 12, 16, 22].map((h) => `<span style="left:${pct(h * 60)}%">${h}</span>`).join("")}</div>`;
@@ -111,7 +121,7 @@ function dayCard(day) {
   const timed = day.events.filter((e) => !e.allDay);
   const all = allDay.length ? `<div class="allday">Tutto il giorno: ${allDay.map((e) => esc(e.title)).join(", ")}</div>` : "";
   const rows = (list) => list.map((e) =>
-    `<div class="ev${e._conf ? " cnf" : ""}">${whoName(e.owner)}<span class="t">${esc(e.time)}</span><span>${esc(e.title)}${e.location ? `<small>${esc(e.location)}</small>` : ""}</span></div>`).join("");
+    `<div class="ev${mark(e)}"${e._note ? ` title="${esc(e._note)}"` : ""}>${whoName(e.owner)}<span class="t">${esc(e.time)}</span><span>${esc(e.title)}${e.location ? `<small>${esc(e.location)}</small>` : ""}</span></div>`).join("");
   const body = (day.places.length ? `<div class="places">${day.places.map(esc).join(" · ")}</div>` : "") + (day.events.length ? rows(allDay.concat(timed)) : '<div class="nothing">Nessun impegno.</div>');
   const tone = day.today ? " today" : "";
   return `<article class="sez day${tone}${open ? " open" : ""}" data-date="${day.date}">
@@ -129,8 +139,8 @@ function renderWeek() {
   $("subtitle").textContent = `${first.getDate()}–${last.toLocaleDateString("it-IT", { day: "numeric", month: "long" })}`;
   const confl = markConflicts(w);
   const day = (iso) => cap(new Date(iso + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric" }));
-  const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th>Casa</th><th></th><th>Personale</th></tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td>${stack(c.casa)}</td><td>${CLASH_ICON}</td><td>${stack(c.personal)}</td></tr>`).join("")}</tbody></table></div>` : "";
-  const alerts = conflictCards + (atStart() ? state.alerts.map((a) => `<div class="card alert"><div class="et">Attenzione</div><b>${cap(a.weekday)} ${new Date(a.date + "T12:00").getDate()}</b>: siete entrambi impegnati alle ${a.hours.map((h) => h + ":00").join(" e alle ")}</div>`).join("") : "");
+  const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th>Casa</th><th></th><th>Personale</th>${state.canConfirm ? "<th></th>" : ""}</tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td>${stack(c.casa)}</td><td>${CLASH_ICON}</td><td>${stack(c.personal)}</td>${state.canConfirm ? `<td class="act">${rsvCtl(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
+  const alerts = conflictCards + rsvList(confl.ok, day) + (atStart() ? state.alerts.map((a) => `<div class="card alert"><div class="et">Attenzione</div><b>${cap(a.weekday)} ${new Date(a.date + "T12:00").getDate()}</b>: siete entrambi impegnati alle ${a.hours.map((h) => h + ":00").join(" e alle ")}</div>`).join("") : "");
   const spanCtl = isMobile() && state.view === "grid" ? `<div class="seg" role="group" aria-label="Giorni">${[3, 7].map((k) => `<button data-span="${k}" aria-pressed="${gridSpan() === k}">${k}</button>`).join("")}</div>` : "";
   const toggle = `<div class="me"><div class="seg" role="group" aria-label="Vista">${[["grid", "Griglia"], ["list", "Elenco"]].map(([k, l]) => `<button data-view="${k}" aria-pressed="${state.view === k}">${l}</button>`).join("")}</div>${spanCtl}${legendHtml()}</div>`;
   document.querySelector("main").classList.toggle("wide", state.view === "grid");
@@ -195,11 +205,11 @@ function gridWeek(w) {
         const span = `${hm(e.s)}–${hm(e.e)}`;
         const stripes = e.items.map((c) => `<i class="o-${OWN[c.owner]}"></i>`).join("");
         const head = `<button class="gh2" data-grp="${gid}" aria-expanded="${open}"><span class="stripes">${stripes}</span><b>${e.items.length} eventi</b><small>${span}</small><em>${open ? "−" : "+"}</em></button>`;
-        const rows = open ? `<div class="fan${w.days.indexOf(day) === w.days.length - 1 ? " fl" : ""}">` + e.items.map((c, j) => `<button class="gi o-${OWN[c.owner]}${isProposal(c) ? " prop" : ""}${c._conf ? " cnf" : ""}" data-d="${day.date}" data-i="${i}" data-j="${j}"><b>${c.confirmed ? CHECK_S : ""}${esc(c.title)}</b><small>${esc(c.time)}</small></button>`).join("") + "</div>" : "";
+        const rows = open ? `<div class="fan${w.days.indexOf(day) === w.days.length - 1 ? " fl" : ""}">` + e.items.map((c, j) => `<button class="gi o-${OWN[c.owner]}${isProposal(c) ? " prop" : ""}${mark(c)}" data-d="${day.date}" data-i="${i}" data-j="${j}"><b>${c.confirmed ? CHECK_S : ""}${esc(c.title)}</b><small>${esc(c.time)}</small></button>`).join("") + "</div>" : "";
         return `<div class="gev grp${open ? " open" : ""}${e.items.some((c) => c._conf) ? " cnfg" : ""}" style="top:${top}px;height:${h}px;left:1px;width:calc(100% - 3px)">${head}${rows}</div>`;
       }
       const ov = (e._ov || []).map(([a, z]) => `<u class="ov" style="top:${((a - e.s) / 60) * H}px;height:${((z - a) / 60) * H}px"></u>`).join("");
-      return `<button class="gev o-${OWN[e.owner]}${isProposal(e) ? " prop" : ""}${e._conf ? " cnf" : ""}" data-d="${day.date}" data-i="${i}" style="top:${top}px;height:${h}px;left:calc(${(e.col / e.n) * 100}% + 1px);width:calc(${100 / e.n}% - 3px)"><b>${e.confirmed ? CHECK_S : ""}${esc(e.title)}</b><small>${esc(e.time)}</small>${ov}</button>`;
+      return `<button class="gev o-${OWN[e.owner]}${isProposal(e) ? " prop" : ""}${mark(e)}"${e._note ? ` title="${esc(e._note)}"` : ""} data-d="${day.date}" data-i="${i}" style="top:${top}px;height:${h}px;left:calc(${(e.col / e.n) * 100}% + 1px);width:calc(${100 / e.n}% - 3px)"><b>${e.confirmed ? CHECK_S : ""}${esc(e.title)}</b><small>${esc(e.time)}</small>${ov}</button>`;
     }).join("");
     // Linea dell'ora corrente come in Google Calendar: marcata con il pallino sul giorno di oggi, sottile sugli altri giorni della settimana.
     const showNow = w.days.some((d) => d.today) && nowMin >= R0 && nowMin <= R1;
@@ -223,6 +233,7 @@ function scrollToNow() {
 
 function showEvent(e, date) {
   $("ev-body").innerHTML = `<div class="et">${NAME[e.owner]} · ${dayLabel(date)}</div><h2>${esc(e.title)}</h2><p class="meta">${esc(e.time)}${e.location ? " · " + esc(e.location) : ""}</p>`
+    + (e._note ? `<p class="rnote-show">${CHECK_S}${esc(e._note)}</p>` : "")
     + (e.confirmed ? confirmedCtl(e.confirmed.eventId, e.owner, delCtl(e.id)) : isProposal(e) ? confirmCtl(e.id, delCtl(e.id)) : state.canConfirm && e.id ? `<div class="cfm-row">${delCtl(e.id)}</div>` : "");
   $("ev").showModal();
 }
@@ -348,18 +359,21 @@ document.addEventListener("click", async (ev) => {
   if (t.classList.contains("gi")) return showEvent(state.laid[t.dataset.d][+t.dataset.i].items[+t.dataset.j], t.dataset.d);
   if (t.classList.contains("gev")) return showEvent(state.laid[t.dataset.d][+t.dataset.i], t.dataset.d);
   if (t.id === "ev-close") return $("ev").close();
-  if (t.dataset.del && !t.classList.contains("armed")) { // primo tocco: si arma, si disarma da solo dopo qualche secondo
-    t.classList.add("armed"); t.innerHTML = TRASH + "<small>Elimina?</small>";
-    setTimeout(() => { if (t.isConnected && !t.disabled) { t.classList.remove("armed"); t.innerHTML = TRASH; } }, 4000);
+  if ((t.dataset.del || t.dataset.rsv) && !t.classList.contains("armed")) { // primo tocco: si arma, si disarma da solo dopo qualche secondo
+    const ic = t.dataset.del ? TRASH : CHECK;
+    t.classList.add("armed"); t.innerHTML = ic + `<small>${t.dataset.del ? "Elimina?" : "Gestito?"}</small>`;
+    setTimeout(() => { if (t.isConnected && !t.disabled) { t.classList.remove("armed"); t.innerHTML = ic; } }, 4000);
     return;
   }
-  if (t.dataset.cfm || t.dataset.uncfm || t.dataset.del || t.dataset.restore) {
-    (t.closest(".cfm-row, .gone-row") || t).querySelectorAll("button").forEach((b) => { b.disabled = true; });
+  if (t.dataset.cfm || t.dataset.uncfm || t.dataset.del || t.dataset.restore || t.dataset.rsv || t.dataset.unrsv) {
+    (t.closest(".cfm-row, .gone-row, tr") || t).querySelectorAll("button").forEach((b) => { b.disabled = true; });
     t.disabled = true;
     try {
       if (t.dataset.cfm) await SUPA.confirm(t.dataset.ev, t.dataset.cfm);
       else if (t.dataset.uncfm) await SUPA.unconfirm(t.dataset.uncfm);
       else if (t.dataset.del) await SUPA.dismiss(t.dataset.del);
+      else if (t.dataset.rsv) await SUPA.resolve(...t.dataset.rsv.split("|"), (t.closest("tr").querySelector(".rnote") || {}).value);
+      else if (t.dataset.unrsv) await SUPA.unresolve(t.dataset.unrsv.split(";").map((r) => r.split(",")));
       else await SUPA.restore(t.dataset.restore);
       if ($("ev").open) $("ev").close();
       await refreshAfterConfirm();
@@ -403,7 +417,11 @@ $("propose").addEventListener("submit", async (ev) => {
   } catch (e) { $("form-error").textContent = e.message; }
 });
 
-document.addEventListener("toggle", (ev) => { if (ev.target.classList && ev.target.classList.contains("gone")) state.goneOpen = ev.target.open; }, true);
+document.addEventListener("toggle", (ev) => {
+  const c = ev.target.classList;
+  if (c && c.contains("rsv")) state.rsvOpen = ev.target.open;
+  else if (c && c.contains("gone")) state.goneOpen = ev.target.open;
+}, true);
 matchMedia("(max-width: 700px)").addEventListener("change", () => { state.week = null; loadAll(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 loadAll();

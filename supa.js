@@ -105,6 +105,25 @@ async function loadDismissals() {
 }
 const dismissed = (D, e) => D.ids.has(e.id) || (!!e.ical_uid && D.keys.has(e.ical_uid + "|" + Date.parse(e.starts_at)));
 
+/* ---- conflitti risolti nell'app (tabella conflict_resolutions): nessuna scrittura su Google ----
+   Una coppia gestita non conta piu' come conflitto (resta visibile come "gestito"). La chiave di un evento non dipende
+   dalla copia (stesso ical_uid e stesso inizio = stesso evento), cosi' la risoluzione vale per tutte le copie. */
+const evKey = (e) => (e.ical_uid ? e.ical_uid + "|" + Date.parse(e.starts_at) : e.id);
+const pairKey = (a, b) => [a, b].sort().join("~");
+async function loadResolutions() {
+  const people = await loadPeople();
+  const { data, error } = await sb.from("conflict_resolutions")
+    .select("event_a,event_b,resolved_by,note,created_at,a:events!conflict_resolutions_event_a_fkey(id,ical_uid,starts_at),b:events!conflict_resolutions_event_b_fkey(id,ical_uid,starts_at)");
+  if (error) throw new Error(error.message);
+  const out = {};
+  for (const r of data) {
+    if (!r.a || !r.b) continue;
+    const k = pairKey(evKey(r.a), evKey(r.b)), x = out[k] || (out[k] = { rows: [], by: people[r.resolved_by] || null, note: r.note || "" });
+    x.rows.push([r.event_a, r.event_b]);
+  }
+  return out;
+}
+
 const confOf = (C, e) => (isQ(e.title) && (C.byId[e.id] || (e.ical_uid && C.byUid[e.ical_uid]))) || null;
 
 async function fetchEvents(first, n) {
@@ -123,7 +142,7 @@ async function fetchEvents(first, n) {
     const key = [owner, title, e.starts_at, e.ends_at].join("|"); // stesso impegno su due calendari = uno
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ id: e.id, owner, proposal: isQ(title), confirmed: cf ? { eventId: cf.eventId, by: cf.by } : null,
+    out.push({ id: e.id, k: evKey(e), owner, proposal: isQ(title), confirmed: cf ? { eventId: cf.eventId, by: cf.by } : null,
       title, location: e.location || "", allDay: e.all_day, s: Date.parse(e.starts_at), e: Date.parse(e.ends_at) });
   }
   return out;
@@ -139,7 +158,7 @@ function clashFor(events, day) {
 }
 
 async function daysPayload(first, n) {
-  const events = await fetchEvents(first, n), today = todayRome(), days = [];
+  const [events, resolved] = await Promise.all([fetchEvents(first, n), loadResolutions().catch(() => ({}))]), today = todayRome(), days = [];
   for (let i = 0; i < n; i++) {
     const day = addDays(first, i), [y, m, d] = ymd(day);
     const t0 = romeToMs(y, m, d), t1 = romeToMs(...ymd(addDays(day, 1)).slice(0, 3));
@@ -151,12 +170,12 @@ async function daysPayload(first, n) {
       places: [],
       clash: clashFor(events, day),
       events: todays.map((e) => e.allDay
-        ? { id: e.id, owner: e.owner, proposal: e.proposal, confirmed: e.confirmed, time: "Tutto il giorno", title: e.title, location: e.location, allDay: true }
-        : { id: e.id, owner: e.owner, proposal: e.proposal, confirmed: e.confirmed, time: `${hhmm(e.s)}-${hhmm(e.e)}`, title: e.title, location: e.location, allDay: false,
+        ? { id: e.id, k: e.k, owner: e.owner, proposal: e.proposal, confirmed: e.confirmed, time: "Tutto il giorno", title: e.title, location: e.location, allDay: true }
+        : { id: e.id, k: e.k, owner: e.owner, proposal: e.proposal, confirmed: e.confirmed, time: `${hhmm(e.s)}-${hhmm(e.e)}`, title: e.title, location: e.location, allDay: false,
             s: Math.max(0, Math.round((e.s - t0) / 6e4)), e: Math.min(1440, Math.round((e.e - t0) / 6e4)) }),
     });
   }
-  return { first, days };
+  return { first, days, resolved };
 }
 
 /** Stesse risposte del server locale, per i percorsi che Supabase sa gia' servire; altrimenti null. */
@@ -230,6 +249,22 @@ SUPA.unconfirm = async (eventId) => {
   const { error } = await sb.from("event_confirmations").delete().eq("event_id", eventId);
   if (error) throw new Error(error.message);
 };
+/** Conflitto gestito solo nell'app (nessuna scrittura su Google); annullare = togliere le righe della coppia. Solo gli adulti (lo impone anche la RLS). */
+SUPA.resolve = async (a, b, note) => {
+  await SUPA.ready;
+  await loadPeople();
+  if (!SUPA.self) throw new Error("Account non collegato");
+  const { error } = await sb.from("conflict_resolutions").insert({ event_a: a, event_b: b, resolved_by: SUPA.self.id, note: (note || "").trim().slice(0, 80) || null });
+  if (error) throw new Error(error.message);
+};
+SUPA.unresolve = async (rows) => {
+  await SUPA.ready;
+  for (const [a, b] of rows) {
+    const { error } = await sb.from("conflict_resolutions").delete().eq("event_a", a).eq("event_b", b);
+    if (error) throw new Error(error.message);
+  }
+};
+SUPA.pairKey = pairKey;
 /** Elimina solo nell'app (nessuna scrittura su Google); ripristina = togli la riga. Solo gli adulti (lo impone anche la RLS). */
 SUPA.dismiss = async (eventId) => {
   await SUPA.ready;
