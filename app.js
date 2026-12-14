@@ -307,7 +307,9 @@ function gridWeek(w, cov) {
   const alls = `<div class="gallrow" style="--n:${n}">${w.days.map((d, k) => `<i class="gc" style="grid-column:${k + 1};grid-row:1 / span ${R}"></i>`).join("")}${runs.map((r) => `<span class="${r.item.cls}${r.len > 1 ? " multi" : ""}" style="grid-column:${r.s + 1} / span ${r.len};grid-row:${r.lane + 1}" title="${esc(r.item.title)}">${r.item.html}</span>`).join("")}</div>`;
   // Copertura in alto: una riga sotto «24h». Sull'ora: i turni stanno nella colonna, qui restano solo quelli fuori dalle 7-22.
   const top = (day) => ((cov && cov[day.date]) || []).filter((o) => covMode() === "top" || !covInRange(o));
-  const covRow = cov && w.days.some((d) => top(d).length) ? `<div class="gcorner cov-l" title="${esc(CT().title)}">${SHIELD}</div>${w.days.map((day) => `<div class="gcov">${top(day).map((o) => covChip(o)).join("")}</div>`).join("")}` : "";
+  // una riga per figlio: il nome compare una volta sola nella colonna a sinistra, poi i suoi turni giorno per giorno
+  const kids = [...new Set(w.days.flatMap((d) => top(d).map((o) => o.childId)))];
+  const covRow = cov && kids.length ? kids.map((kid, ki) => `<div class="gcorner cov-l cov-kid${ki === kids.length - 1 ? " last" : ""}" title="${esc(CT().title)}">${FAM.who({ type: "member", id: kid }, false, true)}</div>${w.days.map((day) => `<div class="gcov${ki === kids.length - 1 ? " last" : ""}">${top(day).filter((o) => o.childId === kid).map((o) => covChip(o, " nokid")).join("")}</div>`).join("")}`).join("") : "";
   const gutter = `<div class="gut" style="height:${(22 - 7) * H}px">${hours.map((h) => `<span style="top:${(h - 7) * H}px">${h}:00</span>`).join("")}</div>`;
   const cols = w.days.map((day) => {
     const laid = layoutDay(day.events);

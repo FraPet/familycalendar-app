@@ -932,3 +932,12 @@ button.cov-ck:hover { background: color-mix(in srgb, var(--ink) 6%, var(--panel)
 .cov-pickd > .cov-chain { border-top: 1px solid var(--line); }
 .cov-pickd .cov-ck:not(.pick) { opacity: .55; }
 .cov-pickd .cov-ck.pick small::after { content: " · libero"; color: var(--ink); font-weight: 700; }
+
+/* una riga per figlio: nome a sinistra una volta sola, nelle celle solo icona, ora e chi copre */
+.cov-kid { display: grid; place-items: center; padding: 3px 2px; border-bottom: 1px solid var(--line); }
+.cov-kid .fm-who { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 4px; font-size: 10.5px; }
+.gcov { border-bottom: 1px solid var(--line); }
+.gcov.last { border-bottom: 1px solid var(--ink); }
+.cov-kid.last { border-bottom: 1px solid var(--ink); }
+.cov.nokid .cov-link > .fm-who:first-child, .cov.nokid .cov-line { display: none; }
+.gcov { justify-items: start; } .gcov > .cov { width: auto; }
