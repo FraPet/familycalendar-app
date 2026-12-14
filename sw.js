@@ -1,10 +1,10 @@
 // Salva la pagina per aprirla anche offline; i dati (/api e Supabase) si chiedono sempre alla rete.
-const CACHE = "agenda-v58";
+const CACHE = "agenda-v60";
 // Percorsi relativi alla cartella dell'app: funziona sia su localhost sia in una sottocartella (GitHub Pages).
 const BASE = self.registration.scope;
 // Libreria Supabase a versione fissa (la stessa di index.html): senza di lei, offline la pagina resta senza dati e senza menu.
 const SUPA_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0";
-const SHELL = ["", "index.html", "styles.css", "app.js", "setup.js", "supa.js", "menu.js", "manifest.webmanifest", "icon.svg"].map((p) => BASE + p).concat(SUPA_JS);
+const SHELL = ["", "index.html", "styles.css", "app.js", "coverage.js", "setup.js", "supa.js", "menu.js", "manifest.webmanifest", "icon.svg"].map((p) => BASE + p).concat(SUPA_JS);
 const KEEP = new Set(SHELL);
 // cache: "reload" evita di salvare copie vecchie prese dalla cache HTTP (GitHub Pages tiene i file 10 minuti).
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))))); });

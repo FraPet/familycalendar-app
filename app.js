@@ -115,11 +115,65 @@ function markConflicts(w) {
 /** Classe del segno sull'evento: rosso se resta almeno un conflitto, altrimenti neutro se ha solo coppie gestite. */
 const mark = (e) => (e._conf ? " cnf" : e._ok ? " okc" : "");
 
+/* ---------- Copertura degli orari critici ----------
+   Motore condiviso con il server: coverage.js (generato da familycalendar/supabase/functions/_shared/coverage.ts).
+   Per ogni turno: icona del tipo, ora, figlio — filo — chi lo copre davvero (principale o sostituto del giorno).
+   Verde coperto, giallo sostituto o da confermare, rosso scoperto. Due rese a scelta: in alto nel giorno, o sull'ora.
+   Senza turni (o senza la pagina Famiglia) la riga non compare. Testi: COVERAGE.COVERAGE_TEXT (un solo punto). */
+const CT = () => COVERAGE.COVERAGE_TEXT;
+const covMode = () => (localStorage.getItem("covMode") === "time" ? "time" : "top");
+const SHIELD = SVG('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>', 14);
+const PIN_IC = SVG('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', 14);
+const TOP_IC = SVG('<path d="M4 4h16"/><path d="M12 20V9M7 14l5-5 5 5"/>', 14);
+const CROSS = SVG('<path d="M6 6l12 12M18 6L6 18"/>', 11);
+const FLAG = SVG('<path d="M5 21V4"/><path d="M5 4h12l-2 4 2 4H5"/>', 11); // «Ci sono io»
+const FLAG_B = SVG('<path d="M5 21V4"/><path d="M5 4h12l-2 4 2 4H5"/>', 16);
+const whoK = (w) => (w ? (w.type === "member" ? "m:" : "s:") + w.id : "");
+/** Occorrenze della settimana mostrata, per giorno (e per chiave turno|giorno, per il dettaglio). */
+function coverageOf(w) {
+  state.covOcc = {};
+  if (!state.cov || !window.COVERAGE || !window.FAM || !w.days.length) return null;
+  const by = {};
+  state.covIn = { ...state.cov.input, events: w.cov || [] }; // con gli eventi della settimana (serve anche al dettaglio)
+  for (const o of COVERAGE.computeCoverage(state.covIn, w.days[0].date, w.days.length)) {
+    (by[o.date] = by[o.date] || []).push(o);
+    state.covOcc[o.slotId + "|" + o.date] = o;
+  }
+  return by;
+}
+const covTime = (o) => COVERAGE.shortTime(o.at, state.cov.input.timezone);
+const covMin = (o) => { const d = new Date(o.at); return d.getHours() * 60 + d.getMinutes(); };
+const covForcedTxt = (o) => (o.forced ? [o.forced.leavesAt ? `${CT().ui.leavesAt} ${o.forced.leavesAt}` : "", o.forced.note].filter(Boolean) : []);
+const covWhy = (o) => [CT().status[o.status], ...covForcedTxt(o), ...new Set(o.reasons.map((r) => COVERAGE.describe(r, state.cov.input)))].join(" · ");
+/** «Ci sono io»: bandierina dopo chi copre; contorno rosso se chi ha forzato copre gia' un altro turno sovrapposto. */
+const covClash = (o) => (o.status === "forced" && o.reasons.some((r) => r.code === "double") ? " clash" : "");
+/** Figlio — filo — responsabile (o croce rossa se scoperto). */
+const covLink = (o, big) => `<span class="cov-link">${FAM.who({ type: "member", id: o.childId }, big)}<i class="cov-line"></i>${o.responsible ? `<span class="cov-r">${FAM.who(o.responsible, big)}</span>` : `<i class="cov-x">${CROSS}</i>`}</span>`;
+const covChip = (o, extra = "") => `<button class="cov s-${o.status}${covClash(o)}${extra}" data-cov="${esc(o.slotId + "|" + o.date)}" title="${esc(covWhy(o))}">${FAM.slotIcon(o.kind)}<b>${esc(covTime(o))}</b>${covLink(o)}${o.status === "forced" ? `<i class="cov-fx">${FLAG}</i>` : ""}</button>`;
+const covInRange = (o) => { const m = covMin(o); return m >= R0 && m <= R1; };
+/** Interruttore della resa (solo quando ci sono turni). */
+const covCtl = () => `<div class="seg covseg" role="group" aria-label="${esc(CT().title)}"><span class="covlab" title="${esc(CT().title)}">${SHIELD}${state.cov.demo ? `<small>${esc(CT().ui.preview)}</small>` : ""}</span>${[["top", TOP_IC, CT().ui.modeTop], ["time", PIN_IC, CT().ui.modeTime]].map(([k, ic, l]) =>
+  `<button data-covmode="${k}" aria-pressed="${covMode() === k}" title="${esc(l)}" aria-label="${esc(l)}">${ic}</button>`).join("")}</div>`;
+/** Elenco: riga in cima al giorno, oppure una corsia della striscia con i turni sull'ora. */
+function covListHtml(list) {
+  if (!list || !list.length) return "";
+  if (covMode() === "top") return `<div class="covrow">${list.map((o) => covChip(o)).join("")}</div>`;
+  const rows = [];
+  const pins = list.map((o) => {
+    const l = pct(covMin(o));
+    let r = rows.findIndex((end) => end <= l);
+    if (r < 0) { r = rows.length; rows.push(0); }
+    rows[r] = l + (isMobile() ? 34 : 16);
+    return `<div class="covpin-l" style="left:${l}%;top:${r * 30}px">${covChip(o, " pin")}</div>`;
+  }).join("");
+  return `<div class="covlane" style="height:${rows.length * 30}px">${pins}</div>`;
+}
+
 /** Scala delle ore, ripetuta su ogni giorno: 7, 9, 12, 16, 22 (le ore critiche in grassetto). */
 const axisHtml = () => `<div class="axis" aria-hidden="true">${[7, 9, 12, 16, 22].map((h) => `<span style="left:${pct(h * 60)}%">${h}</span>`).join("")}</div>`;
 const legendHtml = () => `<div class="legend" aria-label="Colori">${[["f", "francesco"], ["a", "alice"], ["c", "casa"]].map(([k, o]) => `<span><i class="sw ${k}"></i>${esc(NAME[o])}</span>`).join("")}<span><i class="sw prop"></i>Proposta</span><span><i class="sw cnf"></i>Conflitto</span></div>`;
 
-function dayCard(day) {
+function dayCard(day, cov) {
   const d = new Date(day.date + "T12:00");
   const open = !state.open.has("-" + day.date); // tutti aperti, finche' non li chiudi tu
   const allDay = day.events.filter((e) => e.allDay);
@@ -131,8 +185,8 @@ function dayCard(day) {
   const tone = day.today ? " today" : "";
   return `<article class="sez day${tone}${open ? " open" : ""}" data-date="${day.date}">
     <button class="dayhead" aria-expanded="${open}"><span>${cap(d.toLocaleDateString("it-IT", { weekday: "long" }))} <b>${d.getDate()}</b>${day.today ? '<em class="oggi">Oggi</em>' : ""}</span><span class="chev">${open ? "−" : "+"}</span></button>
-    <i class="bar"></i>
-    <div class="strip-wrap">${axisHtml()}${lanes(day)}</div>${all}
+    <i class="bar"></i>${cov && covMode() === "top" ? covListHtml(cov) : ""}
+    <div class="strip-wrap">${axisHtml()}${cov && covMode() === "time" ? covListHtml(cov) : ""}${lanes(day)}</div>${all}
     <div class="detail">${body}</div>
   </article>`;
 }
@@ -147,9 +201,10 @@ function renderWeek() {
   const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th>Comune</th><th></th><th>Personale</th>${state.canConfirm ? "<th></th>" : ""}</tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td>${stack(c.casa)}</td><td>${CLASH_ICON}</td><td>${stack(c.personal)}</td>${state.canConfirm ? `<td class="act">${rsvCtl(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
   const alerts = conflictCards + rsvList(confl.ok, day) + (atStart() ? state.alerts.map((a) => `<div class="card alert"><div class="et">Attenzione</div><b>${cap(a.weekday)} ${new Date(a.date + "T12:00").getDate()}</b>: siete entrambi impegnati alle ${a.hours.map((h) => h + ":00").join(" e alle ")}</div>`).join("") : "");
   const spanCtl = isMobile() && state.view === "grid" ? `<div class="seg" role="group" aria-label="Giorni">${[3, 7].map((k) => `<button data-span="${k}" aria-pressed="${gridSpan() === k}">${k}</button>`).join("")}</div>` : "";
-  const toggle = `<div class="me"><div class="seg" role="group" aria-label="Vista">${[["grid", "Griglia"], ["list", "Elenco"]].map(([k, l]) => `<button data-view="${k}" aria-pressed="${state.view === k}">${l}</button>`).join("")}</div>${spanCtl}${legendHtml()}</div>`;
+  const cov = coverageOf(w);
+  const toggle = `<div class="me"><div class="seg" role="group" aria-label="Vista">${[["grid", "Griglia"], ["list", "Elenco"]].map(([k, l]) => `<button data-view="${k}" aria-pressed="${state.view === k}">${l}</button>`).join("")}</div>${spanCtl}${cov ? covCtl() : ""}${legendHtml()}</div>`;
   document.querySelector("main").classList.toggle("wide", state.view === "grid");
-  $("view").innerHTML = alerts + toggle + (state.view === "grid" ? gridWeek(w) : w.days.map(dayCard).join(""));
+  $("view").innerHTML = alerts + toggle + (state.view === "grid" ? gridWeek(w, cov) : w.days.map((d) => dayCard(d, cov && cov[d.date])).join(""));
   if (state.view === "grid") scrollToNow();
 }
 
@@ -186,7 +241,7 @@ function layoutDay(events) {
   return out;
 }
 
-function gridWeek(w) {
+function gridWeek(w, cov) {
   state.laid = {};
   H = isMobile() ? 36 : 52;
   const n = w.days.length;
@@ -198,6 +253,9 @@ function gridWeek(w) {
     return `<div class="gh${day.today ? " today" : ""}"><span>${d.toLocaleDateString("it-IT", { weekday: "short" })}</span><b>${d.getDate()}</b></div>`;
   }).join("");
   const alls = w.days.map((day) => `<div class="gall">${day.events.filter((e) => e.allDay).map((e) => `<span class="o-${OWN[e.owner]}" title="${esc(e.title)}">${esc(e.title)}</span>`).join("")}</div>`).join("");
+  // Copertura in alto: una riga sotto «24h». Sull'ora: i turni stanno nella colonna, qui restano solo quelli fuori dalle 7-22.
+  const top = (day) => ((cov && cov[day.date]) || []).filter((o) => covMode() === "top" || !covInRange(o));
+  const covRow = cov && w.days.some((d) => top(d).length) ? `<div class="gcorner cov-l" title="${esc(CT().title)}">${SHIELD}</div>${w.days.map((day) => `<div class="gcov">${top(day).map((o) => covChip(o)).join("")}</div>`).join("")}` : "";
   const gutter = `<div class="gut" style="height:${(22 - 7) * H}px">${hours.map((h) => `<span style="top:${(h - 7) * H}px">${h}:00</span>`).join("")}</div>`;
   const cols = w.days.map((day) => {
     const laid = layoutDay(day.events);
@@ -219,9 +277,16 @@ function gridWeek(w) {
     // Linea dell'ora corrente come in Google Calendar: marcata con il pallino sul giorno di oggi, sottile sugli altri giorni della settimana.
     const showNow = w.days.some((d) => d.today) && nowMin >= R0 && nowMin <= R1;
     const now = showNow ? `<i class="now${day.today ? " today" : ""}"${day.today ? ' id="now"' : ""} style="top:${((nowMin - R0) / 60) * H}px"></i>` : "";
-    return `<div class="gcol${day.today ? " today" : ""}" style="height:${(22 - 7) * H}px">${evs}${now}</div>`;
+    // il filo sta all'ora vera; i chip troppo vicini scendono sotto il precedente, cosi' restano leggibili
+    let below = -Infinity;
+    const pins = cov && covMode() === "time" ? (cov[day.date] || []).filter(covInRange).map((o) => {
+      const y = ((covMin(o) - R0) / 60) * H, chipTop = Math.max(-12, below - y);
+      below = y + chipTop + 24;
+      return `<div class="covpin s-${o.status}" style="top:${y}px">${covChip(o, " pin").replace('class="cov ', `style="top:${chipTop}px" class="cov `)}</div>`;
+    }).join("") : "";
+    return `<div class="gcol${day.today ? " today" : ""}" style="height:${(22 - 7) * H}px">${evs}${pins}${now}</div>`;
   }).join("");
-  return `<div class="calwrap"><div class="cal" style="--h:${H}px;grid-template-columns:48px repeat(${n},minmax(0,1fr));${n === 7 ? "min-width:780px" : ""}"><div class="gcorner"></div>${heads}<div class="gcorner allday-l" title="Tutto il giorno">24h</div>${alls}${gutter}${cols}</div></div>`;
+  return `<div class="calwrap"><div class="cal" style="--h:${H}px;grid-template-columns:48px repeat(${n},minmax(0,1fr));${n === 7 ? "min-width:780px" : ""}"><div class="gcorner"></div>${heads}<div class="gcorner allday-l" title="Tutto il giorno">24h</div>${alls}${covRow}${gutter}${cols}</div></div>`;
 }
 
 /** Fa scorrere la linea dell'ora corrente: la riposiziona ogni 30 secondi. */
@@ -241,6 +306,41 @@ function showEvent(e, date) {
     + (e._note ? `<p class="rnote-show">${CHECK_S}${esc(e._note)}</p>` : "")
     + (e.confirmed ? confirmedCtl(e.confirmed.eventId, e.owner, delCtl(e.id)) : isProposal(e) ? confirmCtl(e.id, delCtl(e.id)) : state.canConfirm && e.id ? `<div class="cfm-row">${delCtl(e.id)}</div>` : "");
   $("ev").showModal();
+}
+
+/** Dettaglio di un turno: chi lo copre e perche', la catena con lo stato di ognuno e, per gli adulti, il sostituto per quel giorno. */
+function showCoverage(key) {
+  const o = state.covOcc && state.covOcc[key];
+  if (!o) return;
+  const T = CT(), inp = state.covIn, slot = inp.slots.find((z) => z.id === o.slotId) || {};
+  const car = o.vehicleId ? inp.vehicles.find((v) => v.id === o.vehicleId) : null;
+  const say = (list) => [...new Set(list.map((r) => COVERAGE.describe(r, inp)))].map(esc).join(" · ");
+  const tags = `<div class="chips">${slot.location ? `<span class="fm-tag">${esc(slot.location)}</span>` : ""}<span class="fm-tag" title="${esc(T.ui.travel)}">${FAM.icon("road")}<b>${esc(slot.travelMinutes)}'</b></span>${slot.needsCar ? `<span class="fm-tag ${o.vehicleId ? "car" : "bad"}" title="${esc(T.ui.car)}">${FAM.icon("car")}${car ? `<b>${esc(car.name)}</b>` : ""}</span>` : ""}</div>`;
+  const chain = o.checks.map((c) => `<div class="cov-ck ${c.forced && c.free ? "x" : c.free ? (c.tentative ? "t" : "f") : "b"}${whoK(c.who) === whoK(o.responsible) ? " on" : ""}">${FAM.who(c.who, true)}<i class="cov-dot"></i><small>${say(c.reasons)}</small></div>`).join("");
+  const notes = o.reasons.filter((r) => !r.who);
+  let subs = "";
+  if (state.cov.canSub && Date.parse(o.to) > Date.now()) {
+    const cand = COVERAGE.possibleSubstitutes(inp, o.slotId, o.date);
+    const cur = (inp.overrides || []).find((x) => x.slotId === o.slotId && x.date === o.date);
+    const curK = cur ? (cur.memberId ? "m:" + cur.memberId : "s:" + cur.supportId) : "";
+    subs = `<div class="cov-subs"><span class="fm-l">${esc(T.ui.substituteFor)}</span><div class="chips">${cand.map(({ who, occurrence: x }) => {
+      const st = whoK(x.responsible) === whoK(who) ? (x.status === "tentative" ? "t" : "f") : "b";
+      return `<button class="cfm cov-sub ${st}" data-covsub="${esc(key + "|" + whoK(who))}" aria-pressed="${curK === whoK(who)}" title="${esc(say(x.reasons) || T.status[x.status])}">${FAM.who(who)}<i class="cov-dot"></i></button>`;
+    }).join("")}${cur ? `<button class="cfm undo" data-covsub="${esc(key + "|")}" title="${esc(T.ui.remove)}" aria-label="${esc(T.ui.remove)}">${UNDO}</button>` : ""}</div></div>`;
+  } else if (state.canConfirm && !state.cov.subsOnline) subs = `<div class="chips"><span class="fm-tag bad">${esc(T.ui.notOnline)}</span></div>`;
+  // «Ci sono io»: solo un adulto, a nome proprio, se nessun altro l'ha gia' detto per quel giorno; annullabile con un tocco
+  let force = "";
+  const me = state.cov.me, open = Date.parse(o.to) > Date.now();
+  if (state.cov.canForce && open && me && me !== o.childId) {
+    if (o.forced && o.forced.memberId === me) force = `<div class="cov-force"><button class="cfm undo" data-covforce="${esc(key + "|")}" title="${esc(T.ui.forceUndo)}" aria-label="${esc(T.ui.forceUndo)}">${UNDO}<small>${esc(T.ui.forceMe)}</small></button></div>`;
+    else if (!o.forced) force = `<div class="cov-force"><button class="cfm" data-covforce="${esc(key + "|on")}" title="${esc(T.ui.forceMe)}">${FLAG_B}<small>${esc(T.ui.forceMe)}</small></button><input type="time" class="cov-leave" step="300" aria-label="${esc(T.ui.leavesAt)}" title="${esc(T.ui.leavesAt)}"><input class="cov-note" maxlength="60" placeholder="${esc(T.ui.note)}" aria-label="${esc(T.ui.note)}"></div>`;
+  } else if (state.canConfirm && open && !state.cov.forceOnline) force = `<div class="chips"><span class="fm-tag bad">${esc(T.ui.forceNotOnline)}</span></div>`;
+  const ftags = o.forced ? `<div class="chips"><span class="fm-tag forced">${FAM.who({ type: "member", id: o.forced.memberId })}${FLAG}</span>${o.forced.leavesAt ? `<span class="fm-tag" title="${esc(T.ui.leavesAt)}">${PIN_IC}<b>${esc(o.forced.leavesAt)}</b></span>` : ""}${o.forced.note ? `<span class="fm-tag">${esc(o.forced.note)}</span>` : ""}</div>` : "";
+  $("ev-body").innerHTML = `<div class="et">${esc(T.title)} · ${dayLabel(o.date)}</div>
+    <h2 class="cov-h">${FAM.slotIcon(o.kind)}<span>${esc(slot.label || T.kind[o.kind] || "")}</span><b>${esc(covTime(o))}</b></h2>
+    <div class="cov-big s-${o.status}${covClash(o)}">${covLink(o, true)}<span class="cov-st">${esc(T.status[o.status])}</span></div>${ftags}${tags}
+    <div class="cov-chain">${chain}</div>${notes.length ? `<p class="meta">${say(notes)}</p>` : ""}${force}${subs}`;
+  if (!$("ev").open) $("ev").showModal();
 }
 
 /* ---------- Novita' ---------- */
@@ -380,6 +480,8 @@ async function loadAll() {
     [state.cal, state.dismissed] = await Promise.all([SUPA.proposals().catch(() => []), SUPA.dismissedList().catch(() => [])]);
     state.canConfirm = await SUPA.canConfirm().catch(() => false);
     state.selfKey = (SUPA.self && SUPA.self.key) || "";
+    // turni critici della famiglia (o dell'Anteprima): senza turni resta null e la riga «Copertura» non compare
+    state.cov = window.FAM && window.COVERAGE ? await FAM.coverageInput().catch(() => null) : null;
     if (window.FAM) FAM.setCommon(await FAM.commonName()); // nome del calendario comune scelto dagli adulti
     render();
   } catch (e) {
@@ -426,6 +528,35 @@ document.addEventListener("click", async (ev) => {
   if (t.classList.contains("gi")) return showEvent(state.laid[t.dataset.d][+t.dataset.i].items[+t.dataset.j], t.dataset.d);
   if (t.classList.contains("gev")) return showEvent(state.laid[t.dataset.d][+t.dataset.i], t.dataset.d);
   if (t.id === "ev-close") return $("ev").close();
+  if (t.dataset.cov) return showCoverage(t.dataset.cov);
+  if (t.dataset.covmode) { localStorage.setItem("covMode", t.dataset.covmode); return render(); }
+  if (t.dataset.covforce !== undefined) {
+    const [slotId, date, on] = t.dataset.covforce.split("|"), box = t.closest(".cov-force");
+    const data = on ? { leavesAt: (box.querySelector(".cov-leave") || {}).value || null, note: ((box.querySelector(".cov-note") || {}).value || "").trim().slice(0, 60) } : null;
+    box.querySelectorAll("button, input").forEach((b) => { b.disabled = true; });
+    try {
+      await FAM.force(slotId, date, data);
+      state.cov = await FAM.coverageInput();
+      render();
+      showCoverage(slotId + "|" + date);
+    } catch (e) {
+      $("ev-body").insertAdjacentHTML("beforeend", `<p class="form-error" role="alert">${esc(e.message)}</p>`);
+    }
+    return;
+  }
+  if (t.dataset.covsub !== undefined) {
+    const [slotId, date, k] = t.dataset.covsub.split("|");
+    t.closest(".cov-subs, .chips").querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    try {
+      await FAM.substitute(slotId, date, k ? COVERAGE.whoFromKey(k) : null);
+      state.cov = await FAM.coverageInput();
+      render();
+      showCoverage(slotId + "|" + date);
+    } catch (e) {
+      $("ev-body").insertAdjacentHTML("beforeend", `<p class="form-error" role="alert">${esc(e.message)}</p>`);
+    }
+    return;
+  }
   if ((t.dataset.del || t.dataset.rsv) && !t.classList.contains("armed")) { // primo tocco: si arma, si disarma da solo dopo qualche secondo
     const ic = t.dataset.del ? TRASH : CHECK;
     t.classList.add("armed"); t.innerHTML = ic + `<small>${t.dataset.del ? "Elimina?" : "Gestito?"}</small>`;

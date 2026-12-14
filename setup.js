@@ -1,7 +1,9 @@
 /* Famiglia: scheda iniziale guidata e pagina di gestione (componenti, figure di supporto, auto, routine dei figli,
    turni critici con responsabile e sostituti, eccezioni, nomi dei calendari). Dati da Supabase (migrazioni 0012-0013).
    Se la migrazione non e' ancora online (o senza accesso) resta un'Anteprima con dati SOLO su questo dispositivo:
-   non scrive nulla nel database. Modificano solo gli adulti (lo impone anche la RLS). Il motore di copertura e' il passo 2.
+   non scrive nulla nel database. Modificano solo gli adulti (lo impone anche la RLS). Da qui la Settimana prende anche i
+   dati per la riga «Copertura» (motore in coverage.js) e salva le sostituzioni di un giorno (slot_substitutions, 0016)
+   e il «Ci sono io» di un adulto per un giorno (slot_forcings, 0017).
    Si carica prima di app.js: usa le sue funzioni (state, render, NAME) solo quando viene chiamato. */
 (() => {
   const DAYS = ["L", "M", "M", "G", "V", "S", "D"]; // 1 = lunedi' ... 7 = domenica (ISO, come nel database)
@@ -49,6 +51,7 @@
   const SECTIONS = [["family", "Famiglia", IC.home], ["people", "Persone", IC.people], ["support", "Supporto", IC.support], ["cars", "Auto", IC.car],
     ["routine", "Routine", IC.routine], ["slots", "Turni", IC.slot], ["cals", "Calendari", IC.cal]];
 
+  const COVT = () => (window.COVERAGE ? COVERAGE.COVERAGE_TEXT : { ui: { example: "Esempio" } });
   const F = { st: "idle", demo: localStorage.getItem("famDemoOn") === "1", mode: "all", step: 0, d: null, err: "" };
   const empty = () => ({ family: null, me: null, members: [], calendars: [], ...Object.fromEntries(TABLES.map((t) => [t, []])) });
   const byCreated = (a, b) => String(a.created_at || "").localeCompare(String(b.created_at || ""));
@@ -68,9 +71,14 @@
       d.family = { id: row.family_id, name: row.family_name };
       d.me = { member_id: row.member_id, role: row.role };
       const res = await Promise.all([sb.from("members").select("id,name,role,color,user_id,email,created_at"),
-        sb.from("calendars").select("id,name,display_name,owner_member_id,kind,created_at"), ...TABLES.map((t) => sb.from(t).select("*"))]);
+        sb.from("calendars").select("id,name,display_name,owner_member_id,kind,created_at"), ...TABLES.map((t) => sb.from(t).select("*")),
+        sb.from("families").select("timezone").eq("id", row.family_id), sb.from("slot_substitutions").select("*"), sb.from("slot_forcings").select("*")]);
       d.members = must(res[0]); d.calendars = must(res[1]);
       TABLES.forEach((t, i) => { d[t] = must(res[i + 2]); });
+      const [tz, subs, forc] = res.slice(TABLES.length + 2);
+      d.timezone = (!tz.error && tz.data[0] && tz.data[0].timezone) || "Europe/Rome";
+      d.slot_substitutions = subs.error ? null : subs.data; // null = migrazione 0016 non ancora online
+      d.slot_forcings = forc.error ? null : forc.data; // null = migrazione 0017 non ancora online
       // stato degli inviti (solo gli adulti li leggono; senza la migrazione 0014 resta null)
       const inv = await sb.from("member_invites").select("member_id,status,expires_at").eq("status", "pending");
       d.member_invites = inv.error ? null : inv.data;
@@ -81,6 +89,17 @@
     async del(t, id) { must(await sb.from(t).delete().eq("id", id)); },
     async delWhere(t, col, v) { must(await sb.from(t).delete().eq(col, v)); },
     async setAssignees(slot, list) { must(await sb.rpc("set_slot_assignees", { p_slot: slot, p_list: list })); },
+    async setSub(slot, date, who) { // sostituzione di un giorno: una per turno e giorno; who nullo = si torna alla catena
+      if (!who) return must(await sb.from("slot_substitutions").delete().eq("slot_id", slot).eq("on_date", date));
+      must(await sb.from("slot_substitutions").upsert({ slot_id: slot, family_id: fam(), on_date: date,
+        member_id: who.type === "member" ? who.id : null, support_id: who.type === "support" ? who.id : null }, { onConflict: "slot_id,on_date" }));
+    },
+    async setForce(slot, date, data) { // «Ci sono io» a nome proprio; data nullo = annulla (la riga resta per l'avviso)
+      const me = F.d.me.member_id;
+      if (!data) return must(await sb.from("slot_forcings").update({ cancelled_at: new Date().toISOString() }).eq("slot_id", slot).eq("on_date", date).eq("member_id", me));
+      must(await sb.from("slot_forcings").upsert({ slot_id: slot, family_id: fam(), on_date: date, member_id: me,
+        leaves_at: data.leavesAt || null, note: data.note || "", cancelled_at: null }, { onConflict: "slot_id,on_date" }));
+    },
     async createFamily(f, me, color) { must(await sb.rpc("create_family", { p_family: f, p_name: me, p_color: color || null })); },
     async renameFamily(id, name) { must(await sb.from("families").update({ name }).eq("id", id)); },
     async afterMember(m, d) { // un figlio ha come tutori gli adulti della famiglia (servono al motore di notifiche)
@@ -101,10 +120,11 @@
           await SUPA.ready;
           if (SUPA.session) {
             const [m, c, f] = await Promise.all([sb.from("members").select("id,name,role,color,user_id,email,created_at"),
-              sb.from("calendars").select("id,name,owner_member_id,kind,created_at"), sb.from("families").select("id,name")]);
+              sb.from("calendars").select("id,name,owner_member_id,kind,created_at"), sb.from("families").select("id,name,timezone")]);
             const me = (m.data || []).find((p) => p.user_id === SUPA.session.user.id);
             if (me && f.data && f.data[0]) {
               d.family = { id: f.data[0].id, name: f.data[0].name };
+              d.timezone = f.data[0].timezone || "Europe/Rome";
               d.me = { member_id: me.id, role: me.role };
               d.members = m.data;
               d.calendars = (c.data || []).map((k) => ({ ...k, display_name: k.owner_member_id ? null : "Comune" }));
@@ -149,6 +169,45 @@
     },
     async renameFamily(id, name) { this.mut((d) => { d.family.name = name; }); },
     async afterMember() {},
+    async setSub(slot, date, who) {
+      this.mut((d) => {
+        d.slot_substitutions = (d.slot_substitutions || []).filter((z) => !(z.slot_id === slot && z.on_date === date));
+        if (who) d.slot_substitutions.push({ id: uuid(), slot_id: slot, on_date: date, member_id: who.type === "member" ? who.id : null, support_id: who.type === "support" ? who.id : null });
+      });
+    },
+    async setForce(slot, date, data) {
+      this.mut((d) => {
+        d.slot_forcings = (d.slot_forcings || []).filter((z) => !(z.slot_id === slot && z.on_date === date));
+        if (data) d.slot_forcings.push({ id: uuid(), slot_id: slot, on_date: date, member_id: d.me.member_id, leaves_at: data.leavesAt || null, note: data.note || "", cancelled_at: null });
+      });
+    },
+    /** Esempio per provare la copertura: un figlio, la nonna, un'auto, entrata e uscita da scuola, nuoto con l'auto.
+     *  Usa gli adulti veri (cosi' contano i loro impegni in calendario); non tocca il database. */
+    example() {
+      this.mut((d) => {
+        if (!d.family) return;
+        const now = new Date().toISOString(), adults = d.members.filter((m) => m.role === "adult");
+        const me = adults.find((m) => d.me && m.id === d.me.member_id) || adults[0], other = adults.find((m) => m !== me) || me;
+        let kid = d.members.find((m) => m.role === "child");
+        if (!kid) { kid = { id: uuid(), name: "Ludo", role: "child", color: PALETTE[2], user_id: null, created_at: now }; d.members.push(kid); }
+        const nonna = { id: uuid(), family_id: d.family.id, name: "Nonna Rita", kind: "grandparent", phone: null, color: null, note: "", created_at: now };
+        d.support_people.push(nonna);
+        d.support_availability.push({ id: uuid(), support_id: nonna.id, family_id: d.family.id, weekdays: [1, 2, 3, 4, 5], starts: "14:00", ends: "19:00" });
+        const car = { id: uuid(), family_id: d.family.id, name: "Panda", kind: "car", seats: 5, child_seats: 1, note: "", created_at: now };
+        d.vehicles.push(car);
+        const rou = { id: uuid(), family_id: d.family.id, child_id: kid.id, title: "Scuola", weekdays: [1, 2, 3, 4, 5], starts: "08:15", ends: "16:15", location: "Scuola", created_at: now };
+        d.routines.push(rou);
+        const slot = (kind, at, days, travel, car_, chain, label = "") => {
+          const s = { id: uuid(), family_id: d.family.id, child_id: kid.id, kind, label, weekdays: days, at, location: kind === "sport" ? "Piscina" : "Scuola",
+            travel_minutes: travel, needs_car: !!car_, vehicle_id: car_ || null, routine_id: kind === "sport" ? null : rou.id, created_at: now };
+          d.critical_slots.push(s);
+          chain.forEach((w, i) => d.slot_assignees.push({ id: uuid(), slot_id: s.id, position: i, member_id: w.support ? null : w.id, support_id: w.support ? w.id : null }));
+        };
+        slot("school_in", "08:15", [1, 2, 3, 4, 5], 15, null, [me, other]);
+        slot("school_out", "16:15", [1, 2, 3, 4, 5], 20, null, [other, { id: nonna.id, support: true }, me]);
+        slot("sport", "17:30", [2, 4], 15, car.id, [me, other], "Nuoto");
+      });
+    },
   };
   const api = () => (F.demo ? Demo : Remote);
 
@@ -266,7 +325,7 @@
     s.textContent = F.d && F.d.family ? F.d.family.name : "";
   }
   const view = () => document.getElementById("view");
-  const demoBar = () => (F.demo ? `<div class="fm-demo">${IC.eye}<b>Anteprima</b><small>solo su questo dispositivo</small><button class="cfm" data-fa="demo-reset" title="Da zero">${IC.routine}<small>Da zero</small></button><button class="cfm" data-fa="demo-off" title="Esci">${IC.close}</button></div>` : "");
+  const demoBar = () => (F.demo ? `<div class="fm-demo">${IC.eye}<b>Anteprima</b><small>solo su questo dispositivo</small><button class="cfm" data-fa="demo-example" title="${x(COVT().ui.example)}">${IC.slot}<small>${x(COVT().ui.example)}</small></button><button class="cfm" data-fa="demo-reset" title="Da zero">${IC.routine}<small>Da zero</small></button><button class="cfm" data-fa="demo-off" title="Esci">${IC.close}</button></div>` : "");
 
   function createForm() {
     return `<form class="fm-create card" id="fm-create"><div class="fm-h">${IC.home}<h2>Nuova famiglia</h2></div>
@@ -562,11 +621,12 @@
       }
       return;
     }
+    if (a === "demo-example") { Demo.example(); F.st = "idle"; state.week = null; return F.render(); }
     if (a === "demo-on" || a === "demo-off" || a === "demo-reset") {
       if (a === "demo-reset") { localStorage.removeItem("famDemo"); F.mode = "wizard"; F.step = 0; Demo.put(empty()); }
       F.demo = a !== "demo-off";
       localStorage.setItem("famDemoOn", F.demo ? "1" : "0");
-      F.st = "idle"; return F.render();
+      F.st = "idle"; state.week = null; return F.render(); // la Settimana ricarica la copertura (Anteprima o dati veri)
     }
     if (a === "cal-save") {
       const inp = document.querySelector(`.fm-calname[data-cal="${b.dataset.id}"]`), name = inp.value.trim().slice(0, 40);
@@ -632,5 +692,37 @@
     },
     render: () => F.render(),
     setCommon,
+    /** Dati per il motore di copertura (coverage.js) senza gli eventi, o null se la famiglia non ha turni (la riga
+     *  «Copertura» non compare). In Anteprima i dati sono quelli del dispositivo. `force` rilegge. */
+    async coverageInput(force) {
+      if (force || F.st !== "ok" || !F.d) await F.reload();
+      const d = F.d;
+      if (F.st !== "ok" || !d || !d.family || !(d.critical_slots || []).length) return null;
+      const hh = (t) => String(t || "").slice(0, 5);
+      return {
+        demo: F.demo, canSub: isAdult() && (F.demo || d.slot_substitutions !== null), subsOnline: F.demo || d.slot_substitutions !== null,
+        canForce: isAdult() && (F.demo || d.slot_forcings !== null), forceOnline: F.demo || d.slot_forcings !== null, me: d.me ? d.me.member_id : null,
+        input: {
+          timezone: d.timezone || "Europe/Rome",
+          members: d.members.map((m) => ({ id: m.id, name: m.name, role: m.role })),
+          support: d.support_people.map((p) => ({ id: p.id, name: p.name, availability: availOf(p.id).map((a) => ({ weekdays: a.weekdays, starts: hh(a.starts), ends: hh(a.ends) })) })),
+          vehicles: d.vehicles.map((v) => ({ id: v.id, name: v.name })),
+          slots: d.critical_slots.map((s) => ({ id: s.id, childId: s.child_id, kind: s.kind, label: s.label || "", weekdays: s.weekdays, at: hh(s.at), location: s.location || "",
+            travelMinutes: +s.travel_minutes || 0, needsCar: !!s.needs_car || !!s.vehicle_id, vehicleId: s.vehicle_id || null, validFrom: s.valid_from || null, validTo: s.valid_to || null })),
+          assignees: d.slot_assignees.map((a) => ({ slotId: a.slot_id, position: a.position, memberId: a.member_id || null, supportId: a.support_id || null })),
+          exceptions: d.slot_exceptions.map((e) => ({ slotId: e.slot_id || null, startsOn: e.starts_on, endsOn: e.ends_on })),
+          overrides: (d.slot_substitutions || []).map((o) => ({ slotId: o.slot_id, date: o.on_date, memberId: o.member_id || null, supportId: o.support_id || null })),
+          forcings: (d.slot_forcings || []).filter((f) => !f.cancelled_at).map((f) => ({ slotId: f.slot_id, date: f.on_date, memberId: f.member_id, leavesAt: f.leaves_at ? hh(f.leaves_at) : null, note: f.note || "" })),
+        },
+      };
+    },
+    /** Sostituzione per un giorno (who = {type, id} oppure null per togliere). */
+    async substitute(slotId, date, who) { await api().setSub(slotId, date, who); await F.reload(); },
+    /** «Ci sono io» per un giorno (data = {leavesAt, note} oppure null per annullare). */
+    async force(slotId, date, data) { await api().setForce(slotId, date, data); await F.reload(); },
+    /** Persona come nel resto della pagina: iniziali sul colore (componente) o con il solo bordo (figura di supporto). */
+    who(w, big) { if (!w || !F.d) return ""; return w.type === "member" ? whoM(mem(w.id), big) : whoS(sup(w.id), big); },
+    slotIcon: (kind) => (SLOT_KIND[kind] || SLOT_KIND.other)[1],
+    icon: (k) => IC[k] || "",
   };
 })();

@@ -142,7 +142,7 @@ async function loadConfirmations() {
   if (error) throw new Error(error.message);
   const byId = {}, byUid = {};
   for (const c of data) {
-    const x = { eventId: c.event_id, owner: c.owner_kind === "casa" ? "casa" : people[c.owner_member] || "casa", by: people[c.confirmed_by] || null, at: c.created_at, ev: c.events };
+    const x = { eventId: c.event_id, owner: c.owner_kind === "casa" ? "casa" : people[c.owner_member] || "casa", ownerId: c.owner_kind === "casa" ? null : c.owner_member, by: people[c.confirmed_by] || null, at: c.created_at, ev: c.events };
     byId[c.event_id] = x;
     if (c.events?.ical_uid) byUid[c.events.ical_uid] = x;
   }
@@ -207,7 +207,7 @@ async function fetchEvents(first, n) {
     const key = [owner, title, e.starts_at, e.ends_at].join("|"); // stesso impegno su due calendari = uno
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ id: e.id, k: evKey(e), owner, proposal: isQ(title), confirmed: cf ? { eventId: cf.eventId, by: cf.by } : null,
+    out.push({ id: e.id, k: evKey(e), owner, ownerId: cf ? cf.ownerId : e.calendars?.owner_member_id || null, proposal: isQ(title), confirmed: cf ? { eventId: cf.eventId, by: cf.by } : null,
       title, location: e.location || "", allDay: e.all_day, s: Date.parse(e.starts_at), e: Date.parse(e.ends_at) });
   }
   return out;
@@ -222,8 +222,14 @@ function clashFor(events, day) {
   });
 }
 
+/** Eventi per il motore di copertura (coverage.js): persona = proprietario del calendario (come la sincronizzazione,
+ *  che lo mette tra i partecipanti); gli eventi del Comune non occupano nessuno. Le proposte restano con il «?». */
+const covEvents = (events) => events.map((e) => ({ id: e.id, title: e.title, start: new Date(e.s).toISOString(), end: new Date(e.e).toISOString(),
+  allDay: e.allDay, status: "confirmed", people: e.ownerId ? [{ memberId: e.ownerId, role: "participant" }] : [] }));
+
 async function daysPayload(first, n) {
-  const [events, resolved] = await Promise.all([fetchEvents(first, n), loadResolutions().catch(() => ({}))]), today = todayRome(), days = [];
+  // un giorno in piu' per parte: i turni a cavallo della mezzanotte guardano anche il giorno accanto
+  const [events, resolved] = await Promise.all([fetchEvents(addDays(first, -1), n + 2), loadResolutions().catch(() => ({}))]), today = todayRome(), days = [];
   for (let i = 0; i < n; i++) {
     const day = addDays(first, i), [y, m, d] = ymd(day);
     const t0 = romeToMs(y, m, d), t1 = romeToMs(...ymd(addDays(day, 1)).slice(0, 3));
@@ -240,7 +246,7 @@ async function daysPayload(first, n) {
             s: Math.max(0, Math.round((e.s - t0) / 6e4)), e: Math.min(1440, Math.round((e.e - t0) / 6e4)) }),
     });
   }
-  return { first, days, resolved };
+  return { first, days, resolved, cov: covEvents(events) };
 }
 
 /** Stesse risposte del server locale, per i percorsi che Supabase sa gia' servire; altrimenti null. */
