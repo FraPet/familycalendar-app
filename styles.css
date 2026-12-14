@@ -799,15 +799,19 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
 .legend .lg-cnf { --lc: var(--red); }
 
 /* pannello preferenze notifiche */
-.prefs .pf { border-top: 2px solid var(--ink); padding-top: 10px; display: grid; gap: 8px; }
-.pf-sw { display: flex; align-items: center; gap: 12px; cursor: pointer; }
-.pf-sw input { position: absolute; opacity: 0; }
-.pf-t { flex: 1; } .pf-t b { display: block; font: 700 15px var(--font); } .pf-t small { color: var(--dim); font-size: 13px; }
-.pf-sw .mswitch { flex: none; }
-.pf-sw input:checked + .pf-t + .mswitch { background: var(--ink); }
-.pf-sw input:checked + .pf-t + .mswitch::after { left: 18px; background: var(--bg); }
-.pf-sw input:focus-visible + .pf-t + .mswitch { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pf-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: end; }
-.pf-tm { display: grid; gap: 4px; font: 600 13px var(--font); color: var(--dim); } .pf-tm input { font: 600 18px var(--font); font-variant-numeric: tabular-nums; }
-.pf-days { display: grid; gap: 4px; font: 600 13px var(--font); color: var(--dim); } .pf-days .mseg b { font: 800 14px var(--font); }
-.pf-h { font: 700 15px var(--font); }
+.prefs .pfx { border-top: 2px solid var(--ink); padding-top: 10px; display: grid; gap: 8px; }
+.pfx-sw { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.pfx-sw input { position: absolute; opacity: 0; }
+.pfx-t { flex: 1; } .pfx-t b { display: block; font: 700 15px var(--font); } .pfx-t small { color: var(--dim); font-size: 13px; }
+.pfx-sw .mswitch { flex: none; }
+.pfx-sw input:checked + .pfx-t + .mswitch { background: var(--ink); }
+.pfx-sw input:checked + .pfx-t + .mswitch::after { left: 18px; background: var(--bg); }
+.pfx-sw input:focus-visible + .pfx-t + .mswitch { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pfx-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: end; }
+.pfx-tm { display: grid; gap: 4px; font: 600 13px var(--font); color: var(--dim); } .pfx-tm input { font: 600 18px var(--font); font-variant-numeric: tabular-nums; }
+.pfx-days { display: grid; gap: 4px; font: 600 13px var(--font); color: var(--dim); } .pfx-days .mseg b { font: 800 14px var(--font); }
+.pfx-h { font: 700 15px var(--font); }
+.prefs label { text-transform: none; letter-spacing: 0; }
+.prefs .pfx-sw { color: var(--ink); }
+.prefs .pfx-tm, .prefs .pfx-days { text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
+.prefs .pfx-days small { font: inherit; }
