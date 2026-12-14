@@ -573,7 +573,8 @@ function renderProps() {
     (open.length ? open.map(propCard).join("") : `<div class="empty"><b>Nessuna proposta in sospeso</b>Proponi un impegno: l'altra persona vede subito se si sovrappone ad altro.</div>`) +
     (closed.length ? `<div class="section-title">Chiuse</div>${closed.map(propCard).join("")}` : "") : "";
   const none = !state.props && !state.cal.length ? `<div class="empty"><b>Nessuna proposta</b>Gli eventi con «?» nel titolo compaiono qui.</div>` : "";
-  $("view").innerHTML = cal + none + local + gone;
+  const tip = `<p class="tip">${SVG('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>', 18)}<span>Per creare una nuova proposta crea un evento sul tuo account Google Calendar. Nel nome inserisci un <b>?</b> alla fine per trasformarlo automaticamente in una proposta in FamilyCalendar.</span></p>`;
+  $("view").innerHTML = tip + cal + none + local + gone;
 }
 
 /* ---------- caricamento e navigazione ---------- */

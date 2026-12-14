@@ -842,3 +842,7 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
 .ib-hm .ib-ic { border-color: var(--k); color: var(--k); }
 .ib-hm b { font: 800 16px var(--font); } .ib-hm small { margin-left: auto; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
 .ib-hb { padding: 0 12px 10px 54px; font: 500 14px/1.5 var(--font); }
+
+/* suggerimento in cima alle Proposte */
+.tip { display: flex; align-items: flex-start; gap: 10px; max-width: 760px; margin: 0 0 14px; padding: 8px 12px; border: 1px dashed var(--dim); color: var(--dim); font-size: 14px; }
+.tip svg { flex: none; margin-top: 1px; } .tip b { color: var(--ink); }
