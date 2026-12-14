@@ -1,0 +1,401 @@
+const R0 = 7 * 60, R1 = 22 * 60; // fascia mostrata nella striscia del giorno
+const CRIT = [9, 16];
+const INITIAL = { francesco: "F", alice: "A", casa: "C" };
+/** Persona = iniziale su fondo del suo colore (niente emoticon). */
+const who = (o) => (INITIAL[o] ? `<i class="who o-${{ francesco: "f", alice: "a", casa: "c" }[o]}" title="${{ francesco: "Francesco", alice: "Alice", casa: "Casa" }[o]}">${INITIAL[o]}</i>` : "");
+/** Variante con nome intero (visibile da desktop, solo iniziale su telefono). */
+const whoName = (o) => (INITIAL[o] ? `<i class="who wn o-${{ francesco: "f", alice: "a", casa: "c" }[o]}"><b>${INITIAL[o]}</b><span>${{ francesco: "rancesco", alice: "lice", casa: "asa" }[o]}</span></i>` : "");
+const NAME = { francesco: "Francesco", alice: "Alice", casa: "Casa" };
+const state = { canConfirm: false, selfKey: "", view: localStorage.getItem("view") || "grid", tab: "week", offset: 0, dayOff: 0, theme: localStorage.getItem("theme") || "auto", open: new Set(), me: localStorage.getItem("me") || "", week: null, alerts: [], news: [], props: null, cal: [], dismissed: [], openGroups: new Set() };
+const isMobile = () => matchMedia("(max-width: 700px)").matches;
+/** Giorni mostrati nella griglia (3 o 7); su telefono parte da 3 come Google Calendar. */
+const gridSpan = () => Number(localStorage.getItem("span")) || 3;
+/** Giorni caricati su telefono: nella griglia 3 o 7 a scelta, nell'Elenco sempre 7. */
+const daysShown = () => (state.view === "grid" ? gridSpan() : 7);
+const iso = (d) => d.toLocaleDateString("sv-SE");
+const fetchWeek = () => {
+  if (!isMobile()) return api(`/api/week?offset=${state.offset}`);
+  const from = new Date(); from.setDate(from.getDate() + state.dayOff);
+  return api(`/api/days?from=${iso(from)}&n=${daysShown()}`);
+};
+const atStart = () => (isMobile() ? state.dayOff === 0 : state.offset === 0);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const pct = (m) => Math.max(0, Math.min(100, ((m - R0) / (R1 - R0)) * 100));
+const dayLabel = (iso) => cap(new Date(iso + "T12:00").toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" }));
+
+async function api(path, body) {
+  if (!body && window.SUPA) { const d = path === "/api/news" ? await SUPA.news() : await SUPA.data(path); if (d) return d; } // con l'accesso fatto i dati arrivano da Supabase
+  const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Errore sconosciuto");
+  return data;
+}
+
+/* ---------- Settimana ---------- */
+function lanes(day) {
+  // Una corsia per persona; eventi sovrapposti della stessa persona vanno su righe diverse, cosi' ogni barra resta leggibile.
+  const KEY = { francesco: "f", alice: "a", casa: "c" };
+  const byLane = { f: [], a: [], c: [] };
+  for (const e of day.events) {
+    if (e.allDay) continue;
+    const l = pct(e.s), r = pct(e.e);
+    if (r <= 0 || l >= 100) continue;
+    byLane[KEY[e.owner]].push({ e, l: Math.max(l, 0), r: Math.min(r, 100) });
+  }
+  // Ora di inizio e di fine sempre in vista; se la barra e' stretta resta solo l'inizio, se strettissima il dettaglio e' nel tooltip.
+  const label = (e, w) => { const [s0, s1] = e.time.split("-"); const short = (t) => t.replace(/^0/, "").replace(":00", ""); return w >= 16 ? `${s0}–${s1} ${e.title}` : w >= 9 ? `${s0}–${s1}` : w >= 5 ? `${short(s0)}–${short(s1)}` : w >= 3 ? short(s0) : ""; };
+  const lane = (k) => {
+    const rowsEnd = []; // fine dell'ultima barra su ogni riga
+    const bars = byLane[k].sort((a, b) => a.l - b.l).map((b) => {
+      let row = rowsEnd.findIndex((end) => end <= b.l + 0.01);
+      if (row < 0) row = rowsEnd.length;
+      rowsEnd[row] = b.r;
+      const w = Math.max(b.r - b.l, 1.5), tip = `${b.e.time} ${b.e.title}${b.e.location ? " · " + b.e.location : ""}`;
+      return `<i class="${isProposal(b.e) ? "prop" : ""}${b.e._conf ? " cnf" : ""}" style="left:${b.l}%;width:${w}%;top:${row * 26}px" title="${esc(tip)}"><span>${esc(label(b.e, w))}</span></i>`;
+    }).join("");
+    return `<div class="lane ${k}" style="height:${Math.max(rowsEnd.length, 1) * 26 - 2}px">${bars}</div>`;
+  };
+  return `<div class="strip" aria-hidden="true">${lane("f")}${lane("a")}${lane("c")}</div>`;
+}
+
+/** Elementi grafici al posto delle frasi: chip colorato (persona, titolo, ora) e icona di sovrapposizione. */
+const CLASH_ICON = '<svg class="clash-ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter" aria-label="Si sovrappone" role="img"><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/></svg>';
+const chip = (e) => `<span class="chip" title="${esc(NAME[e.owner] || "")}"><i class="sw ${OWN[e.owner] || "c"}"></i><b>${esc(e.title)}</b>${e.time ? `<small>${esc(e.time.replace("-", "–"))}</small>` : ""}</span>`;
+const stack = (e) => `<div class="cs" title="${esc(NAME[e.owner] || "")}"><i class="sw ${OWN[e.owner] || "c"}"></i><div><b>${esc(e.title)}</b><small>${esc(e.time.replace("-", "–"))}</small></div></div>`;
+/** Conferma solo nell'app: due scelte a icona (mia = la mia iniziale, comune = C gialla), annullabile. */
+const SVG = (d, w = 16) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">${d}</svg>`;
+const CHECK = SVG('<path d="M4 12.5l5 5L20 6.5"/>'), CHECK_S = SVG('<path d="M4 12.5l5 5L20 6.5"/>', 11);
+const UNDO = SVG('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>');
+/** Elimina solo nell'app (niente Google): cestino; il primo tocco lo arma (rosso, "Elimina?"), il secondo elimina. Ripristino in fondo alle Proposte. */
+const TRASH = SVG('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>');
+const RESTORE = SVG('<path d="M4 4v6h6"/><path d="M5.5 15a7 7 0 1 0 1.6-7.3L4 10"/>');
+const delCtl = (id) => (state.canConfirm && id ? `<button class="cfm del" data-del="${id}" title="Elimina dall'app" aria-label="Elimina dall'app">${TRASH}</button>` : "");
+const confirmCtl = (id, extra = "") => (state.canConfirm && id ? `<div class="cfm-row" role="group" aria-label="Conferma">${[["mine", state.selfKey, "mia"], ["casa", "casa", "comune"]].map(([k, o, l]) =>
+  `<button class="cfm" data-cfm="${k}" data-ev="${id}" title="Conferma: ${l}">${CHECK}${who(o)}<small>${l}</small></button>`).join("")}${extra}</div>` : "");
+const confirmedCtl = (eventId, owner, extra = "") => `<div class="cfm-row"><span class="cfm-ok" title="Confermata">${CHECK}${who(owner)}</span>${state.canConfirm ? `<button class="cfm undo" data-uncfm="${eventId}" title="Annulla conferma" aria-label="Annulla conferma">${UNDO}</button>` : ""}${extra}</div>`;
+const clashRow = (list) => `<div class="chips">${CLASH_ICON}${list.map(chip).join("")}</div>`;
+
+/** Conflitti: un impegno di Casa che si sovrappone a uno personale (Francesco o Alice). Marca gli eventi (_conf) e restituisce l'elenco per l'avviso. */
+function markConflicts(w) {
+  const out = [];
+  for (const day of w.days) {
+    const timed = day.events.filter((e) => !e.allDay && !isProposal(e));
+    for (const c of timed.filter((e) => e.owner === "casa")) {
+      for (const p of timed.filter((e) => e.owner !== "casa" && e.s < c.e && c.s < e.e)) {
+        c._conf = p._conf = true;
+        const a = Math.max(c.s, p.s), z = Math.min(c.e, p.e);
+        (c._ov = c._ov || []).push([a, z]); (p._ov = p._ov || []).push([a, z]);
+        out.push({ date: day.date, casa: c, personal: p });
+      }
+    }
+  }
+  return out;
+}
+
+/** Scala delle ore, ripetuta su ogni giorno: 7, 9, 12, 16, 22 (le ore critiche in grassetto). */
+const axisHtml = () => `<div class="axis" aria-hidden="true">${[7, 9, 12, 16, 22].map((h) => `<span style="left:${pct(h * 60)}%">${h}</span>`).join("")}</div>`;
+const legendHtml = () => `<div class="legend" aria-label="Colori">${[["f", "francesco"], ["a", "alice"], ["c", "casa"]].map(([k, o]) => `<span><i class="sw ${k}"></i>${NAME[o]}</span>`).join("")}<span><i class="sw prop"></i>Proposta</span><span><i class="sw cnf"></i>Conflitto</span></div>`;
+
+function dayCard(day) {
+  const d = new Date(day.date + "T12:00");
+  const open = !state.open.has("-" + day.date); // tutti aperti, finche' non li chiudi tu
+  const allDay = day.events.filter((e) => e.allDay);
+  const timed = day.events.filter((e) => !e.allDay);
+  const all = allDay.length ? `<div class="allday">Tutto il giorno: ${allDay.map((e) => esc(e.title)).join(", ")}</div>` : "";
+  const rows = (list) => list.map((e) =>
+    `<div class="ev${e._conf ? " cnf" : ""}">${whoName(e.owner)}<span class="t">${esc(e.time)}</span><span>${esc(e.title)}${e.location ? `<small>${esc(e.location)}</small>` : ""}</span></div>`).join("");
+  const body = (day.places.length ? `<div class="places">${day.places.map(esc).join(" · ")}</div>` : "") + (day.events.length ? rows(allDay.concat(timed)) : '<div class="nothing">Nessun impegno.</div>');
+  const tone = day.today ? " today" : "";
+  return `<article class="sez day${tone}${open ? " open" : ""}" data-date="${day.date}">
+    <button class="dayhead" aria-expanded="${open}"><span>${cap(d.toLocaleDateString("it-IT", { weekday: "long" }))} <b>${d.getDate()}</b>${day.today ? '<em class="oggi">Oggi</em>' : ""}</span><span class="chev">${open ? "−" : "+"}</span></button>
+    <i class="bar"></i>
+    <div class="strip-wrap">${axisHtml()}${lanes(day)}</div>${all}
+    <div class="detail">${body}</div>
+  </article>`;
+}
+
+function renderWeek() {
+  const w = state.week, n = w.days.length;
+  const first = new Date(w.first + "T12:00"), last = new Date(first.getTime() + (n - 1) * 864e5);
+  $("title").textContent = atStart() ? (n === 7 ? "Questa settimana" : "Prossimi giorni") : first.toLocaleDateString("it-IT", { day: "numeric", month: "long" });
+  $("subtitle").textContent = `${first.getDate()}–${last.toLocaleDateString("it-IT", { day: "numeric", month: "long" })}`;
+  const confl = markConflicts(w);
+  const day = (iso) => cap(new Date(iso + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric" }));
+  const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th>Casa</th><th></th><th>Personale</th></tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td>${stack(c.casa)}</td><td>${CLASH_ICON}</td><td>${stack(c.personal)}</td></tr>`).join("")}</tbody></table></div>` : "";
+  const alerts = conflictCards + (atStart() ? state.alerts.map((a) => `<div class="card alert"><div class="et">Attenzione</div><b>${cap(a.weekday)} ${new Date(a.date + "T12:00").getDate()}</b>: siete entrambi impegnati alle ${a.hours.map((h) => h + ":00").join(" e alle ")}</div>`).join("") : "");
+  const spanCtl = isMobile() && state.view === "grid" ? `<div class="seg" role="group" aria-label="Giorni">${[3, 7].map((k) => `<button data-span="${k}" aria-pressed="${gridSpan() === k}">${k}</button>`).join("")}</div>` : "";
+  const toggle = `<div class="me"><div class="seg" role="group" aria-label="Vista">${[["grid", "Griglia"], ["list", "Elenco"]].map(([k, l]) => `<button data-view="${k}" aria-pressed="${state.view === k}">${l}</button>`).join("")}</div>${spanCtl}${legendHtml()}</div>`;
+  document.querySelector("main").classList.toggle("wide", state.view === "grid");
+  $("view").innerHTML = alerts + toggle + (state.view === "grid" ? gridWeek(w) : w.days.map(dayCard).join(""));
+  if (state.view === "grid") scrollToNow();
+}
+
+/* ---------- Griglia oraria (come Google Calendar) ---------- */
+let H = 52; // altezza di un'ora in pixel (minore sul telefono)
+const OWN = { francesco: "f", alice: "a", casa: "c" };
+const isProposal = (e) => String(e.title || "").trim().endsWith("?"); // regola di progetto: titolo con "?" = proposta (tratteggiata)
+
+function layoutDay(events) {
+  const evs = events.filter((e) => !e.allDay && e.e > R0 && e.s < R1)
+    .map((e) => ({ ...e, s: Math.max(e.s, R0), e: Math.min(e.e, R1) }))
+    .sort((a, b) => a.s - b.s || b.e - a.e);
+  const out = [];
+  let cluster = [], end = 0;
+  const flush = () => {
+    const cols = [];
+    for (const ev of cluster) {
+      let i = cols.findIndex((c) => c <= ev.s);
+      if (i < 0) { i = cols.length; cols.push(0); }
+      cols[i] = ev.e; ev.col = i;
+    }
+    cluster.forEach((ev) => { ev.n = cols.length; });
+    // Troppi eventi sovrapposti diventano illeggibili: li raggruppo in un blocco "N eventi" che si espande al clic.
+    if (cluster.length >= (isMobile() ? 2 : 3)) {
+      out.push({ group: true, items: cluster.map((c) => ({ ...c, col: 0, n: 1 })), s: Math.min(...cluster.map((c) => c.s)), e: Math.max(...cluster.map((c) => c.e)), col: 0, n: 1 });
+    } else out.push(...cluster);
+    cluster = [];
+  };
+  for (const ev of evs) {
+    if (cluster.length && ev.s >= end) { flush(); end = 0; }
+    cluster.push(ev); end = Math.max(end, ev.e);
+  }
+  if (cluster.length) flush();
+  return out;
+}
+
+function gridWeek(w) {
+  state.laid = {};
+  H = isMobile() ? 36 : 52;
+  const n = w.days.length;
+  const hours = [];
+  for (let h = 7; h <= 22; h++) hours.push(h);
+  const nowMin = (() => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); })();
+  const heads = w.days.map((day) => {
+    const d = new Date(day.date + "T12:00");
+    return `<div class="gh${day.today ? " today" : ""}"><span>${d.toLocaleDateString("it-IT", { weekday: "short" })}</span><b>${d.getDate()}</b></div>`;
+  }).join("");
+  const alls = w.days.map((day) => `<div class="gall">${day.events.filter((e) => e.allDay).map((e) => `<span class="o-${OWN[e.owner]}" title="${esc(e.title)}">${esc(e.title)}</span>`).join("")}</div>`).join("");
+  const gutter = `<div class="gut" style="height:${(22 - 7) * H}px">${hours.map((h) => `<span style="top:${(h - 7) * H}px">${h}:00</span>`).join("")}</div>`;
+  const cols = w.days.map((day) => {
+    const laid = layoutDay(day.events);
+    state.laid[day.date] = laid;
+    const evs = laid.map((e, i) => {
+      const top = ((e.s - R0) / 60) * H, h = Math.max(((e.e - e.s) / 60) * H, 22);
+      if (e.group) {
+        const gid = `${day.date}:${i}`, open = state.openGroups.has(gid);
+        const hm = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+        const span = `${hm(e.s)}–${hm(e.e)}`;
+        const stripes = e.items.map((c) => `<i class="o-${OWN[c.owner]}"></i>`).join("");
+        const head = `<button class="gh2" data-grp="${gid}" aria-expanded="${open}"><span class="stripes">${stripes}</span><b>${e.items.length} eventi</b><small>${span}</small><em>${open ? "−" : "+"}</em></button>`;
+        const rows = open ? `<div class="fan${w.days.indexOf(day) === w.days.length - 1 ? " fl" : ""}">` + e.items.map((c, j) => `<button class="gi o-${OWN[c.owner]}${isProposal(c) ? " prop" : ""}${c._conf ? " cnf" : ""}" data-d="${day.date}" data-i="${i}" data-j="${j}"><b>${c.confirmed ? CHECK_S : ""}${esc(c.title)}</b><small>${esc(c.time)}</small></button>`).join("") + "</div>" : "";
+        return `<div class="gev grp${open ? " open" : ""}${e.items.some((c) => c._conf) ? " cnfg" : ""}" style="top:${top}px;height:${h}px;left:1px;width:calc(100% - 3px)">${head}${rows}</div>`;
+      }
+      const ov = (e._ov || []).map(([a, z]) => `<u class="ov" style="top:${((a - e.s) / 60) * H}px;height:${((z - a) / 60) * H}px"></u>`).join("");
+      return `<button class="gev o-${OWN[e.owner]}${isProposal(e) ? " prop" : ""}${e._conf ? " cnf" : ""}" data-d="${day.date}" data-i="${i}" style="top:${top}px;height:${h}px;left:calc(${(e.col / e.n) * 100}% + 1px);width:calc(${100 / e.n}% - 3px)"><b>${e.confirmed ? CHECK_S : ""}${esc(e.title)}</b><small>${esc(e.time)}</small>${ov}</button>`;
+    }).join("");
+    // Linea dell'ora corrente come in Google Calendar: marcata con il pallino sul giorno di oggi, sottile sugli altri giorni della settimana.
+    const showNow = w.days.some((d) => d.today) && nowMin >= R0 && nowMin <= R1;
+    const now = showNow ? `<i class="now${day.today ? " today" : ""}"${day.today ? ' id="now"' : ""} style="top:${((nowMin - R0) / 60) * H}px"></i>` : "";
+    return `<div class="gcol${day.today ? " today" : ""}" style="height:${(22 - 7) * H}px">${evs}${now}</div>`;
+  }).join("");
+  return `<div class="calwrap"><div class="cal" style="--h:${H}px;grid-template-columns:48px repeat(${n},minmax(0,1fr));${n === 7 ? "min-width:780px" : ""}"><div class="gcorner"></div>${heads}<div class="gcorner allday-l" title="Tutto il giorno">24h</div>${alls}${gutter}${cols}</div></div>`;
+}
+
+/** Fa scorrere la linea dell'ora corrente: la riposiziona ogni 30 secondi. */
+function tickNow() {
+  const d = new Date(), m = d.getHours() * 60 + d.getMinutes();
+  document.querySelectorAll(".now").forEach((el) => { el.style.top = ((Math.min(Math.max(m, R0), R1) - R0) / 60) * H + "px"; el.hidden = m < R0 || m > R1; });
+}
+setInterval(tickNow, 30000);
+
+function scrollToNow() {
+  const n = $("now");
+  if (n && !state.scrolled) { state.scrolled = true; n.scrollIntoView({ block: "center" }); }
+}
+
+function showEvent(e, date) {
+  $("ev-body").innerHTML = `<div class="et">${NAME[e.owner]} · ${dayLabel(date)}</div><h2>${esc(e.title)}</h2><p class="meta">${esc(e.time)}${e.location ? " · " + esc(e.location) : ""}</p>`
+    + (e.confirmed ? confirmedCtl(e.confirmed.eventId, e.owner, delCtl(e.id)) : isProposal(e) ? confirmCtl(e.id, delCtl(e.id)) : state.canConfirm && e.id ? `<div class="cfm-row">${delCtl(e.id)}</div>` : "");
+  $("ev").showModal();
+}
+
+/* ---------- Novita' ---------- */
+function renderNews() {
+  $("title").textContent = "Novità";
+  $("subtitle").textContent = "Cosa è cambiato dal settimanale di sabato";
+  const T = { new: "Aggiunto", changed: "Modificato", cancelled: "Cancellato" };
+  $("view").innerHTML = state.news.length
+    ? state.news.map((n) => `<div class="card k-${n.kind}"><div class="et">${T[n.kind]} · ${esc(n.at)}</div><h3>${esc(n.title)}</h3><div class="meta">${esc(n.when)}${n.location ? " · " + esc(n.location) : ""}</div>${n.diff ? `<div class="meta">${esc(n.diff)}</div>` : ""}<div class="meta">${n.kind === "new" && n.who ? "Aggiunto da " + NAME[n.who] : "Evento di " + NAME[n.owner]}</div></div>`).join("")
+    : `<div class="empty"><b>Nessuna novità</b>Gli eventi aggiunti, spostati o cancellati dopo il settimanale compaiono qui.</div>`;
+}
+
+/* ---------- Proposte ---------- */
+const STATUS = { pending: "In attesa", confirmed: "Confermata", declined: "Rifiutata", withdrawn: "Ritirata" };
+function propCard(p) {
+  const other = p.by === "francesco" ? "alice" : "francesco";
+  const when = `${dayLabel(p.date)}, ${p.start}–${p.end}`;
+  let foot = "";
+  if (p.status === "pending") {
+    const mine = state.me === p.by, theirs = state.me && state.me !== p.by;
+    foot = `<div class="actions">${mine ? `<span class="meta" style="margin-right:auto">In attesa di ${NAME[other]}</span><button class="btn" data-act="withdraw" data-id="${p.id}">Ritira</button>`
+      : `<button class="btn" data-act="decline" data-id="${p.id}" ${theirs ? "" : "disabled"}>Rifiuta</button><button class="btn primary" data-act="confirm" data-id="${p.id}" ${theirs ? "" : "disabled"}>Conferma</button>`}</div>`;
+  } else if (p.status === "confirmed") {
+    foot = `<div class="meta" style="margin-top:6px">Confermata da ${NAME[p.decidedBy]} · ${p.inCalendar ? "aggiunta al calendario di casa" : "da aggiungere a mano al calendario"}</div>`;
+  } else {
+    foot = `<div class="meta" style="margin-top:6px">${STATUS[p.status]}${p.decidedBy ? " da " + NAME[p.decidedBy] : ""}</div>`;
+  }
+  const conf = (p.conflicts || []).length ? clashRow(p.conflicts) : "";
+  return `<div class="card k-${p.status}"><div class="et">${STATUS[p.status]} · ${NAME[p.by]} propone</div><h3>${esc(p.title)}</h3><div class="meta">${esc(when)}${p.location ? " · " + esc(p.location) : ""}</div>${p.note ? `<div class="meta">${esc(p.note)}</div>` : ""}${conf}${foot}</div>`;
+}
+
+function calCard(p) {
+  const d = new Date(p.date + "T12:00").toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" });
+  const over = p.overlaps.length ? clashRow(p.overlaps) : "";
+  const c = p.confirmed, o = c ? c.owner : p.owner;
+  return `<article class="card ${c ? "okd" : "prop"} o-${OWN[o] || "c"}"><div class="et">${cap(d)} · ${esc(p.time)}</div><b>${who(o)} ${esc(p.title)}${c ? "" : "?"}</b>${p.location ? `<small>${esc(p.location)}</small>` : ""}${over}${c ? confirmedCtl(c.eventId, c.owner, delCtl(p.id)) : confirmCtl(p.id, delCtl(p.id))}</article>`;
+}
+
+function renderProps() {
+  $("title").textContent = "Proposte";
+  $("subtitle").textContent = "Eventi da confermare tra voi due";
+  const items = state.props ? state.props.items : [];
+  const open = items.filter((p) => p.status === "pending"), closed = items.filter((p) => p.status !== "pending");
+  const me = `<div class="me"><div class="seg" role="group" aria-label="Chi sei">${["francesco", "alice"].map((k) => `<button data-me="${k}" aria-pressed="${state.me === k}">${who(k)} ${NAME[k]}</button>`).join("")}</div><button class="btn primary" id="new" ${state.me ? "" : "disabled"}>Nuova proposta</button></div>${state.me ? "" : '<p class="meta">Scegli chi sei per proporre o rispondere.</p>'}`;
+  const warn = state.props && !state.props.canWrite ? `<p class="conf">Le conferme non finiscono ancora nel calendario: manca il permesso di scrittura. Lancia <b>python3 pwa/get_write_token.py</b> una volta.</p>` : "";
+  const todo = state.cal.filter((p) => !p.confirmed), done = state.cal.filter((p) => p.confirmed);
+  const cal = (todo.length ? `<div class="section-title">Dal calendario (con «?»)</div>${todo.map(calCard).join("")}` : "")
+    + (done.length ? `<div class="section-title">Confermate</div>${done.map(calCard).join("")}` : "");
+  const gone = state.dismissed.length ? `<details class="gone"${state.goneOpen ? " open" : ""}><summary>${TRASH}<span>Eliminati</span><em>${state.dismissed.length}</em></summary>${state.dismissed.map((d) =>
+    `<div class="gone-row">${who(d.owner)}<span><b>${esc(d.title)}</b><small>${esc(cap(new Date(d.date + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" })))} · ${esc(d.time.replace("-", "–"))}</small></span>${state.canConfirm ? `<button class="cfm" data-restore="${d.eventId}" title="Ripristina" aria-label="Ripristina">${RESTORE}</button>` : ""}</div>`).join("")}</details>` : "";
+  $("view").innerHTML = cal + me + warn +
+    (open.length ? open.map(propCard).join("") : `<div class="empty"><b>Nessuna proposta in sospeso</b>Proponi un impegno: l'altra persona vede subito se si sovrappone ad altro.</div>`) +
+    (closed.length ? `<div class="section-title">Chiuse</div>${closed.map(propCard).join("")}` : "") + gone;
+}
+
+/* ---------- caricamento e navigazione ---------- */
+function badges() {
+  const n = state.news.length;
+  const p = (state.props && state.me ? state.props.items.filter((x) => x.status === "pending" && x.by !== state.me).length : 0) + state.cal.filter((x) => !x.confirmed).length;
+  for (const [id, v] of [["badge-news", n], ["badge-props", p]]) { $(id).hidden = !v; $(id).textContent = v; }
+}
+
+function render() {
+  if (state.tab !== "week") document.querySelector("main").classList.remove("wide");
+  $("prev").hidden = $("next").hidden = state.tab !== "week";
+  document.querySelectorAll(".schede button").forEach((b) => b.setAttribute("aria-current", b.dataset.tab === state.tab ? "page" : "false"));
+  if (state.tab === "week" && state.week) renderWeek();
+  else if (state.tab === "news") renderNews();
+  else if (state.tab === "props") renderProps();
+  badges();
+}
+
+async function loadAll() {
+  if (!state.week) $("view").innerHTML = '<div class="skeleton"></div>'.repeat(5);
+  try {
+    const [week, alerts] = await Promise.all([fetchWeek(), atStart() ? api("/api/alerts") : []]);
+    state.week = week; state.alerts = alerts;
+    render();
+    const [news, props] = await Promise.all([state.offset === 0 && state.dayOff === 0 ? api("/api/news") : state.news, api("/api/proposals")]);
+    state.news = news; state.props = props;
+    [state.cal, state.dismissed] = await Promise.all([SUPA.proposals().catch(() => []), SUPA.dismissedList().catch(() => [])]);
+    state.canConfirm = await SUPA.canConfirm().catch(() => false);
+    state.selfKey = (SUPA.self && SUPA.self.key) || "";
+    render();
+  } catch (e) {
+    $("view").innerHTML = `<div class="err"><b>Non riesco a leggere il calendario.</b><br>${esc(e.message)}<div class="actions"><button class="btn" id="retry">Riprova</button></div></div>`;
+  }
+}
+
+/** Dopo una conferma, un'eliminazione (o il loro annullamento) cambiano settimana, avvisi, proposte, eliminati e novita'. */
+async function refreshAfterConfirm() {
+  const [week, alerts, cal, dis] = await Promise.all([fetchWeek(), atStart() ? api("/api/alerts") : [], SUPA.proposals(), SUPA.dismissedList()]);
+  state.week = week; state.alerts = alerts; state.cal = cal; state.dismissed = dis;
+  if (state.offset === 0 && state.dayOff === 0) state.news = await api("/api/news");
+  render();
+}
+
+document.addEventListener("click", async (ev) => {
+  const t = ev.target.closest("button");
+  if (!t) return;
+  if (t.id === "retry") return loadAll();
+  if (t.id === "prev" || t.id === "next") {
+    const d = t.id === "next" ? 1 : -1;
+    if (isMobile()) state.dayOff += daysShown() * d; else state.offset += d;
+    state.week = null; return loadAll();
+  }
+  if (t.dataset.tab) { state.tab = t.dataset.tab; return render(); }
+  if (t.classList.contains("dayhead")) {
+    const day = t.closest(".day"), d = day.dataset.date, isOpen = day.classList.toggle("open");
+    state.open.delete(d); state.open.delete("-" + d);
+    state.open.add(isOpen ? d : "-" + d);
+    t.setAttribute("aria-expanded", isOpen);
+    t.querySelector(".chev").textContent = isOpen ? "−" : "+";
+    return;
+  }
+  if (t.dataset.span) { localStorage.setItem("span", t.dataset.span); state.week = null; return loadAll(); }
+  if (t.dataset.view) { state.view = t.dataset.view; localStorage.setItem("view", state.view); if (isMobile()) { state.week = null; return loadAll(); } return render(); }
+  if (t.dataset.grp) { const g = state.openGroups; if (g.has(t.dataset.grp)) g.delete(t.dataset.grp); else g.add(t.dataset.grp); return render(); }
+  if (t.classList.contains("gi")) return showEvent(state.laid[t.dataset.d][+t.dataset.i].items[+t.dataset.j], t.dataset.d);
+  if (t.classList.contains("gev")) return showEvent(state.laid[t.dataset.d][+t.dataset.i], t.dataset.d);
+  if (t.id === "ev-close") return $("ev").close();
+  if (t.dataset.del && !t.classList.contains("armed")) { // primo tocco: si arma, si disarma da solo dopo qualche secondo
+    t.classList.add("armed"); t.innerHTML = TRASH + "<small>Elimina?</small>";
+    setTimeout(() => { if (t.isConnected && !t.disabled) { t.classList.remove("armed"); t.innerHTML = TRASH; } }, 4000);
+    return;
+  }
+  if (t.dataset.cfm || t.dataset.uncfm || t.dataset.del || t.dataset.restore) {
+    (t.closest(".cfm-row, .gone-row") || t).querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    t.disabled = true;
+    try {
+      if (t.dataset.cfm) await SUPA.confirm(t.dataset.ev, t.dataset.cfm);
+      else if (t.dataset.uncfm) await SUPA.unconfirm(t.dataset.uncfm);
+      else if (t.dataset.del) await SUPA.dismiss(t.dataset.del);
+      else await SUPA.restore(t.dataset.restore);
+      if ($("ev").open) $("ev").close();
+      await refreshAfterConfirm();
+    } catch (e) {
+      render();
+      $("view").insertAdjacentHTML("afterbegin", `<div class="err" role="alert">${esc(e.message)}</div>`);
+    }
+    return;
+  }
+  if (t.dataset.me) { state.me = t.dataset.me; localStorage.setItem("me", state.me); return render(); }
+  if (t.id === "new") {
+    const f = $("propose");
+    f.reset();
+    f.date.value = new Date(Date.now() + 864e5).toLocaleDateString("sv-SE");
+    $("form-error").textContent = "";
+    return $("form").showModal();
+  }
+  if (t.id === "form-cancel") return $("form").close();
+  if (t.dataset.act) {
+    t.disabled = true;
+    try {
+      await api(`/api/proposals/${t.dataset.id}/${t.dataset.act}`, { by: state.me });
+      state.props = await api("/api/proposals");
+      if (t.dataset.act === "confirm") { state.week = await fetchWeek(); }
+      render();
+    } catch (e) {
+      render();
+      $("view").insertAdjacentHTML("afterbegin", `<div class="err" role="alert">${esc(e.message)}</div>`);
+    }
+  }
+});
+
+$("propose").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const data = Object.fromEntries(new FormData(ev.target));
+  try {
+    await api("/api/proposals", { ...data, by: state.me });
+    $("form").close();
+    state.props = await api("/api/proposals");
+    render();
+  } catch (e) { $("form-error").textContent = e.message; }
+});
+
+document.addEventListener("toggle", (ev) => { if (ev.target.classList && ev.target.classList.contains("gone")) state.goneOpen = ev.target.open; }, true);
+matchMedia("(max-width: 700px)").addEventListener("change", () => { state.week = null; loadAll(); });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+loadAll();

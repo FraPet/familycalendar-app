@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<script>try{var t=localStorage.getItem("theme");if(t&&t!=="auto")document.documentElement.dataset.theme=t}catch(e){}</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agenda Casa Petrullo</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="testa">
+  <div class="barra">
+    <button class="util" id="prev" aria-label="Settimana precedente">‹ <span>prec.</span></button>
+    <div class="marchio">Agenda Casa Petrullo</div>
+    <button class="util dx" id="next" aria-label="Settimana successiva"><span>succ.</span> ›</button>
+    <nav class="schede" aria-label="Sezioni">
+      <button data-tab="week" aria-current="page">Settimana</button>
+      <button data-tab="news">Novità<em id="badge-news" hidden></em></button>
+      <button data-tab="props">Proposte<em id="badge-props" hidden></em></button>
+      <div class="menu-wrap">
+        <button class="icona" id="menu-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu" aria-label="Impostazioni e account"></button>
+        <div id="menu" class="menu" hidden></div>
+      </div>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="intest"><h1 id="title">Agenda</h1><p id="subtitle"></p></div>
+  <div id="view" aria-live="polite"></div>
+</main>
+
+<dialog id="ev">
+  <div class="evbox"><div id="ev-body"></div><div class="actions"><button type="button" class="btn" id="ev-close">Chiudi</button></div></div>
+</dialog>
+
+<dialog id="form">
+  <form method="dialog" id="propose">
+    <h2>Nuova proposta</h2>
+    <p class="hint">L'altra persona la conferma o la rifiuta. Se conferma, finisce nel calendario di casa.</p>
+    <label>Cosa<input name="title" required maxlength="120" autocomplete="off"></label>
+    <label>Giorno<input name="date" type="date" required></label>
+    <div class="pair">
+      <label>Dalle<input name="start" type="time" required value="16:00"></label>
+      <label>Alle<input name="end" type="time" required value="17:00"></label>
+    </div>
+    <label>Dove<input name="location" maxlength="120" autocomplete="off"></label>
+    <label>Nota<textarea name="note" rows="2" maxlength="300"></textarea></label>
+    <p class="form-error" id="form-error" role="alert"></p>
+    <div class="actions">
+      <button type="button" class="btn" id="form-cancel">Annulla</button>
+      <button type="submit" class="btn primary">Invia proposta</button>
+    </div>
+  </form>
+</dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supa.js"></script>
+<script src="app.js"></script>
+<script src="menu.js"></script>
+</body>
+</html>

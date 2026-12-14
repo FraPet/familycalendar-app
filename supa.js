@@ -1,0 +1,338 @@
+// Dati da Supabase (FamilyCalendar). Con l'accesso fatto, la PWA legge settimana, giorni e avvisi da qui;
+// senza accesso usa ancora il server locale. La chiave "publishable" e' pubblica per progetto: i dati li protegge la RLS.
+const SUPA_URL = "https://wbnriuztfnbjckencboh.supabase.co";
+const SUPA_KEY = "sb_publishable_yv7BsS-laYAOPrNCss-ASg_gE90Qoiu";
+const TZ = "Europe/Rome";
+const CRIT_HOURS = [9, 16];
+const OWNER = { Francesco: "francesco", Alice: "alice" };
+
+const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
+const SUPA = { session: null, people: null };
+SUPA.ready = sb.auth.getSession().then(({ data }) => { SUPA.session = data.session; });
+sb.auth.onAuthStateChange((_e, s) => {
+  SUPA.session = s;
+  // Subito dopo l'accesso Google consegna il token di rinnovo: lo affidiamo alla funzione che lo conserva cifrato (una volta sola).
+  if (s?.provider_refresh_token) {
+    const done = "gtoken:" + s.user.id;
+    if (localStorage.getItem(done) !== s.provider_refresh_token) {
+      sb.functions.invoke("connect-google", { body: { refresh_token: s.provider_refresh_token } })
+        .then(({ data, error }) => {
+          if (error || data?.error) return console.warn("Collegamento Google:", error?.message || data.error);
+          localStorage.setItem(done, s.provider_refresh_token);
+          console.info("Google collegato:", data);
+        });
+    }
+  }
+});
+SUPA.login = () => sb.auth.signInWithOAuth({
+  provider: "google",
+  options: { redirectTo: new URL("./", location.href).href, scopes: "https://www.googleapis.com/auth/calendar.events", queryParams: { access_type: "offline", prompt: "consent" } },
+});
+SUPA.logout = async () => { await sb.auth.signOut(); location.reload(); };
+
+// ---- orari di Roma ----
+const fmt = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+function romeParts(ms) {
+  const o = {};
+  for (const p of fmt.formatToParts(new Date(ms))) o[p.type] = +p.value;
+  return o;
+}
+/** Istante (ms) di una data e ora locali di Roma. */
+function romeToMs(y, m, d, h = 0, mi = 0) {
+  const guess = Date.UTC(y, m - 1, d, h, mi);
+  const p = romeParts(guess);
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+  let ms = guess - (asUtc - guess);
+  const q = romeParts(ms); // controllo vicino al cambio ora
+  const back = Date.UTC(q.year, q.month - 1, q.day, q.hour, q.minute);
+  if (back !== guess) ms += guess - back;
+  return ms;
+}
+const ymd = (iso) => iso.split("-").map(Number);
+const addDays = (iso, n) => { const [y, m, d] = ymd(iso); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+const todayRome = () => { const p = romeParts(Date.now()); return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`; };
+const mondayOf = (iso) => { const [y, m, d] = ymd(iso); const wd = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; return addDays(iso, -wd); };
+const hhmm = (ms) => { const p = romeParts(ms); return `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`; };
+
+async function loadPeople() {
+  if (SUPA.people) return SUPA.people;
+  const { data, error } = await sb.from("members").select("id,name,role,user_id");
+  if (error) throw new Error(error.message);
+  SUPA.people = Object.fromEntries(data.map((m) => [m.id, OWNER[m.name] || m.name.toLowerCase()]));
+  const self = data.find((m) => m.user_id && m.user_id === SUPA.session?.user.id);
+  SUPA.self = self ? { id: self.id, key: SUPA.people[self.id], role: self.role } : null;
+  return SUPA.people;
+}
+
+/* ---- conferme fatte nell'app (tabella event_confirmations): nessuna scrittura su Google ----
+   Una proposta confermata si mostra come impegno: titolo senza "?", piena, del proprietario scelto, conta nei conflitti.
+   Vale anche per la copia dello stesso evento su un altro calendario (stesso ical_uid). */
+const stripQ = (t) => String(t || "").trim().replace(/\s*\?+$/, "");
+const isQ = (t) => String(t || "").trim().endsWith("?");
+async function loadConfirmations() {
+  const people = await loadPeople();
+  const { data, error } = await sb.from("event_confirmations").select("event_id,owner_kind,owner_member,confirmed_by,created_at,events(ical_uid,title,location,starts_at,ends_at,all_day)");
+  if (error) throw new Error(error.message);
+  const byId = {}, byUid = {};
+  for (const c of data) {
+    const x = { eventId: c.event_id, owner: c.owner_kind === "casa" ? "casa" : people[c.owner_member] || "casa", by: people[c.confirmed_by] || null, at: c.created_at, ev: c.events };
+    byId[c.event_id] = x;
+    if (c.events?.ical_uid) byUid[c.events.ical_uid] = x;
+  }
+  return { byId, byUid, list: Object.values(byId) };
+}
+/* ---- eventi eliminati nell'app (tabella event_dismissals): nessuna scrittura su Google, la riga evento resta ----
+   Un evento eliminato sparisce da settimana, conflitti, avvisi, proposte e novita'. Vale anche per le copie
+   dello stesso evento su altri calendari (stesso ical_uid e stesso inizio: non tutta la serie di un ricorrente). */
+async function loadDismissals() {
+  const people = await loadPeople();
+  const { data, error } = await sb.from("event_dismissals").select("event_id,dismissed_by,created_at,events(ical_uid,title,location,starts_at,ends_at,all_day,calendars(owner_member_id))");
+  if (error) throw new Error(error.message);
+  const ids = new Set(), keys = new Set(), tk = new Set(), list = [];
+  for (const d of data) {
+    ids.add(d.event_id);
+    const e = d.events;
+    if (!e) continue;
+    if (e.ical_uid) keys.add(e.ical_uid + "|" + Date.parse(e.starts_at));
+    tk.add(stripQ(e.title) + "|" + Date.parse(e.starts_at));
+    list.push({ eventId: d.event_id, by: people[d.dismissed_by] || null, owner: people[e.calendars?.owner_member_id] || "casa", title: e.title, location: e.location || "",
+      allDay: e.all_day, s: Date.parse(e.starts_at), e: Date.parse(e.ends_at) });
+  }
+  list.sort((a, b) => a.s - b.s);
+  return { ids, keys, tk, list };
+}
+const dismissed = (D, e) => D.ids.has(e.id) || (!!e.ical_uid && D.keys.has(e.ical_uid + "|" + Date.parse(e.starts_at)));
+
+const confOf = (C, e) => (isQ(e.title) && (C.byId[e.id] || (e.ical_uid && C.byUid[e.ical_uid]))) || null;
+
+async function fetchEvents(first, n) {
+  const people = await loadPeople();
+  const [y, m, d] = ymd(first), [y2, m2, d2] = ymd(addDays(first, n));
+  const from = new Date(romeToMs(y, m, d)).toISOString(), to = new Date(romeToMs(y2, m2, d2)).toISOString();
+  const [{ data, error }, C, D] = await Promise.all([sb.from("events")
+    .select("id,ical_uid,title,location,starts_at,ends_at,all_day,calendars(owner_member_id)")
+    .eq("status", "confirmed").lt("starts_at", to).gt("ends_at", from).order("starts_at").limit(2000), loadConfirmations(), loadDismissals()]);
+  if (error) throw new Error(error.message);
+  const seen = new Set(), out = [];
+  for (const e of data) {
+    if (dismissed(D, e)) continue;
+    const cf = confOf(C, e);
+    const owner = cf ? cf.owner : people[e.calendars?.owner_member_id] || "casa", title = cf ? stripQ(e.title) : e.title;
+    const key = [owner, title, e.starts_at, e.ends_at].join("|"); // stesso impegno su due calendari = uno
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ id: e.id, owner, proposal: isQ(title), confirmed: cf ? { eventId: cf.eventId, by: cf.by } : null,
+      title, location: e.location || "", allDay: e.all_day, s: Date.parse(e.starts_at), e: Date.parse(e.ends_at) });
+  }
+  return out;
+}
+
+function clashFor(events, day) {
+  const [y, m, d] = ymd(day);
+  return CRIT_HOURS.filter((h) => {
+    const t = romeToMs(y, m, d, h);
+    const busy = (who) => events.some((e) => e.owner === who && !e.allDay && !e.proposal && e.s <= t && t < e.e);
+    return busy("francesco") && busy("alice");
+  });
+}
+
+async function daysPayload(first, n) {
+  const events = await fetchEvents(first, n), today = todayRome(), days = [];
+  for (let i = 0; i < n; i++) {
+    const day = addDays(first, i), [y, m, d] = ymd(day);
+    const t0 = romeToMs(y, m, d), t1 = romeToMs(...ymd(addDays(day, 1)).slice(0, 3));
+    const todays = events.filter((e) => e.s < t1 && e.e > t0);
+    days.push({
+      date: day,
+      weekday: new Date(day + "T12:00").toLocaleDateString("it-IT", { weekday: "long" }),
+      today: day === today,
+      places: [],
+      clash: clashFor(events, day),
+      events: todays.map((e) => e.allDay
+        ? { id: e.id, owner: e.owner, proposal: e.proposal, confirmed: e.confirmed, time: "Tutto il giorno", title: e.title, location: e.location, allDay: true }
+        : { id: e.id, owner: e.owner, proposal: e.proposal, confirmed: e.confirmed, time: `${hhmm(e.s)}-${hhmm(e.e)}`, title: e.title, location: e.location, allDay: false,
+            s: Math.max(0, Math.round((e.s - t0) / 6e4)), e: Math.min(1440, Math.round((e.e - t0) / 6e4)) }),
+    });
+  }
+  return { first, days };
+}
+
+/** Stesse risposte del server locale, per i percorsi che Supabase sa gia' servire; altrimenti null. */
+SUPA.data = async (path) => {
+  await SUPA.ready;
+  if (!SUPA.session) return null;
+  const url = new URL(path, location.origin);
+  if (url.pathname === "/api/week") {
+    const off = +(url.searchParams.get("offset") || 0);
+    return daysPayload(addDays(mondayOf(todayRome()), 7 * off), 7);
+  }
+  if (url.pathname === "/api/days") return daysPayload(url.searchParams.get("from"), +(url.searchParams.get("n") || 3));
+  if (url.pathname === "/api/alerts") {
+    const out = [], today = todayRome();
+    for (const k of [1, 2]) {
+      const day = addDays(today, k), events = await fetchEvents(day, 1), hours = clashFor(events, day);
+      if (hours.length) out.push({ date: day, weekday: new Date(day + "T12:00").toLocaleDateString("it-IT", { weekday: "long" }), hours });
+    }
+    return out;
+  }
+  return null;
+};
+/** Proposte scritte nel calendario (titolo con "?"): da oggi in poi, con le sovrapposizioni ad altri impegni. */
+SUPA.proposals = async () => {
+  await SUPA.ready;
+  if (!SUPA.session) return [];
+  const people = await loadPeople();
+  const [{ data, error }, C, D] = await Promise.all([sb.from("events")
+    .select("id,ical_uid,title,location,starts_at,ends_at,all_day,calendars(owner_member_id)")
+    .eq("is_proposal", true).eq("status", "confirmed").gt("ends_at", new Date().toISOString()).order("starts_at").limit(100), loadConfirmations(), loadDismissals()]);
+  if (error) throw new Error(error.message);
+  const seen = new Set(), out = [];
+  for (const e of data) {
+    if (dismissed(D, e)) continue;
+    const uid = (e.ical_uid || e.id) + "|" + e.starts_at; // stessa proposta su due calendari = una
+    if (seen.has(uid)) continue;
+    seen.add(uid);
+    // Sovrapposizioni: impegni veri e proposte gia' confermate (non la proposta stessa ne' la sua copia).
+    const { data: over } = await sb.from("events").select("id,ical_uid,title,starts_at,calendars(owner_member_id)")
+      .eq("status", "confirmed").eq("all_day", false).lt("starts_at", e.ends_at).gt("ends_at", e.starts_at).limit(20);
+    const ov = [], ovSeen = new Set();
+    for (const o of over || []) {
+      if (o.id === e.id || (e.ical_uid && o.ical_uid === e.ical_uid) || dismissed(D, o)) continue;
+      const cf = confOf(C, o);
+      if (isQ(o.title) && !cf) continue;
+      const x = { owner: cf ? cf.owner : people[o.calendars?.owner_member_id] || "casa", title: stripQ(o.title) };
+      const k = x.owner + "|" + x.title;
+      if (!ovSeen.has(k)) { ovSeen.add(k); ov.push(x); }
+    }
+    const cf = confOf(C, e), s = Date.parse(e.starts_at), en = Date.parse(e.ends_at);
+    out.push({
+      id: e.id, owner: people[e.calendars?.owner_member_id] || "casa", title: stripQ(e.title), location: e.location || "",
+      allDay: e.all_day, date: new Date(s).toLocaleDateString("sv-SE", { timeZone: TZ }), time: e.all_day ? "Tutto il giorno" : `${hhmm(s)}-${hhmm(en)}`,
+      confirmed: cf ? { eventId: cf.eventId, owner: cf.owner, by: cf.by } : null,
+      overlaps: ov.slice(0, 10),
+    });
+  }
+  return out;
+};
+/** Conferma solo nell'app (nessuna scrittura su Google): "mine" = mia, "casa" = comune. Solo gli adulti (lo impone anche la RLS). */
+SUPA.confirm = async (eventId, kind) => {
+  await SUPA.ready;
+  await loadPeople();
+  if (!SUPA.self) throw new Error("Account non collegato");
+  const row = { event_id: eventId, confirmed_by: SUPA.self.id, owner_kind: kind === "casa" ? "casa" : "member", owner_member: kind === "casa" ? null : SUPA.self.id };
+  const { error } = await sb.from("event_confirmations").insert(row);
+  if (error) throw new Error(error.message);
+};
+SUPA.unconfirm = async (eventId) => {
+  await SUPA.ready;
+  const { error } = await sb.from("event_confirmations").delete().eq("event_id", eventId);
+  if (error) throw new Error(error.message);
+};
+/** Elimina solo nell'app (nessuna scrittura su Google); ripristina = togli la riga. Solo gli adulti (lo impone anche la RLS). */
+SUPA.dismiss = async (eventId) => {
+  await SUPA.ready;
+  await loadPeople();
+  if (!SUPA.self) throw new Error("Account non collegato");
+  const { error } = await sb.from("event_dismissals").insert({ event_id: eventId, dismissed_by: SUPA.self.id });
+  if (error) throw new Error(error.message);
+};
+SUPA.restore = async (eventId) => {
+  await SUPA.ready;
+  const { error } = await sb.from("event_dismissals").delete().eq("event_id", eventId);
+  if (error) throw new Error(error.message);
+};
+/** Eventi eliminati nell'app, per ripristinarli. */
+SUPA.dismissedList = async () => {
+  await SUPA.ready;
+  if (!SUPA.session) return [];
+  return (await loadDismissals()).list.map((x) => ({ ...x, date: new Date(x.s).toLocaleDateString("sv-SE", { timeZone: TZ }),
+    time: x.allDay ? "Tutto il giorno" : `${hhmm(x.s)}-${hhmm(x.e)}` }));
+};
+SUPA.canConfirm = async () => {
+  await SUPA.ready;
+  if (!SUPA.session) return false;
+  await loadPeople();
+  return SUPA.self?.role === "adult";
+};
+/** Novita' dal settimanale di sabato: stesse regole del motore (le proposte con "?" non fanno notizia; tolto il "?" e' un evento nuovo). */
+const isProp = (x) => !!x && String(x.title || "").trim().endsWith("?");
+SUPA.news = async () => {
+  await SUPA.ready;
+  if (!SUPA.session) return null;
+  const people = await loadPeople();
+  const mon = mondayOf(todayRome()), [y, m, d] = ymd(addDays(mon, -2)); // sabato 9:00 prima del lunedi' di questa settimana
+  const since = new Date(romeToMs(y, m, d, 9)).toISOString();
+  const [{ data, error }, C, D] = await Promise.all([sb.rpc("news_for_me", { since }), loadConfirmations(), loadDismissals()]);
+  if (error) throw new Error(error.message);
+  // Eliminati nell'app: fuori dalle novita' (anche le copie: stesso titolo senza "?" e stesso inizio).
+  const gone = (id, x) => D.ids.has(id) || (!!x && D.tk.has(stripQ(x.title) + "|" + Date.parse(x.start)));
+  // Una conferma fatta nell'app vale come "tolto il ?": evento nuovo, del proprietario scelto, aggiunto da chi ha confermato.
+  const rows = data.filter((c) => !gone(c.event_id, c.after || c.before)).map((c) => {
+    const cf = C.byId[c.event_id];
+    if (!cf) return { ...c, t: Date.parse(c.created_at) };
+    const fix = (x) => (x ? { ...x, title: stripQ(x.title) } : x);
+    return { ...c, before: fix(c.before), after: fix(c.after), owner: cf.owner, t: Date.parse(c.created_at) };
+  });
+  for (const cf of C.list) {
+    if (!cf.ev || Date.parse(cf.at) < Date.parse(since) || gone(cf.eventId, { title: cf.ev.title, start: cf.ev.starts_at })) continue; // eliminata: la conferma resta ma non conta
+    const ev = { title: stripQ(cf.ev.title), start: cf.ev.starts_at, end: cf.ev.ends_at, allDay: cf.ev.all_day, location: cf.ev.location };
+    rows.push({ kind: "added", before: null, after: ev, owner: cf.owner, who: cf.by, created_at: cf.at, t: Date.parse(cf.at) + 1 });
+  }
+  rows.sort((a, b) => b.t - a.t);
+  const seen = new Set(), out = [];
+  for (const c of rows) { // dal piu' recente
+    let kind = c.kind === "added" ? "new" : c.kind, before = c.before, after = c.after;
+    if (isProp(after) || (after?.status === "cancelled" && isProp(before))) continue;
+    if (isProp(before)) { kind = "new"; before = null; }
+    const ev = after || before, key = [kind, ev.title, ev.start].join("|");
+    if (seen.has(key)) continue; // lo stesso evento su due calendari
+    seen.add(key);
+    const s = Date.parse(ev.start), e = Date.parse(ev.end);
+    const day = new Date(s).toLocaleDateString("it-IT", { timeZone: TZ, weekday: "long", day: "2-digit", month: "2-digit" });
+    const diff = kind === "changed" && before && after ? [
+      before.title !== after.title && `titolo: «${before.title}» → «${after.title}»`,
+      before.start !== after.start && `orario: ${hhmm(Date.parse(before.start))} → ${hhmm(s)}`,
+      (before.location || "") !== (after.location || "") && `luogo: ${before.location || "—"} → ${after.location || "—"}`,
+    ].filter(Boolean).join(" · ") : "";
+    out.push({
+      kind, owner: c.owner || people[c.owner_member_id] || "casa", who: c.who || null, diff, title: ev.title, location: ev.location || "",
+      when: `${day.charAt(0).toUpperCase() + day.slice(1)}, ${ev.allDay ? "tutto il giorno" : hhmm(s) + "-" + hhmm(e)}`,
+      at: new Date(c.created_at).toLocaleString("it-IT", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", ""),
+    });
+  }
+  return out;
+};
+/** Notifiche push: chiede il permesso, si iscrive e salva la sottoscrizione (RLS: solo la propria). */
+const VAPID_PUBLIC = "BJnc-FgyQXT4EVz3Bsvx7BCNVBmQADgtqZr1L6MNWYiKpqlDmlipDwxyiXCYXIwuAz85WonWgZDoi5l04xlyUoM";
+const b64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+SUPA.pushState = async () => {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return "non-supportato";
+  if (Notification.permission === "denied") return "negato";
+  const reg = await navigator.serviceWorker.ready;
+  return (await reg.pushManager.getSubscription()) ? "attive" : "spente";
+};
+SUPA.enablePush = async () => {
+  await SUPA.ready;
+  if (!SUPA.session) throw new Error("Accedi prima");
+  if ((await Notification.requestPermission()) !== "granted") throw new Error("Permesso negato dal browser");
+  const reg = await navigator.serviceWorker.ready;
+  const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(VAPID_PUBLIC) });
+  const j = sub.toJSON();
+  const { data: me, error: e1 } = await sb.from("members").select("id,family_id").eq("user_id", SUPA.session.user.id).maybeSingle();
+  if (e1 || !me) throw new Error(e1 ? e1.message : "Account non collegato a nessuna persona");
+  const { error } = await sb.from("push_subscriptions").upsert({ member_id: me.id, family_id: me.family_id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: "endpoint" });
+  if (error) throw new Error(error.message);
+};
+SUPA.disablePush = async () => {
+  const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+  if (!sub) return;
+  await sb.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
+  await sub.unsubscribe();
+};
+SUPA.me = async () => {
+  await SUPA.ready;
+  if (!SUPA.session) return null;
+  const { data } = await sb.from("members").select("name,role").eq("user_id", SUPA.session.user.id).maybeSingle();
+  return { email: SUPA.session.user.email, name: data ? data.name : null, role: data ? data.role : null };
+};
+window.SUPA = SUPA;
