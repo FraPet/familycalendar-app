@@ -1,14 +1,24 @@
-// Salva la pagina per aprirla anche offline; i dati (/api) si chiedono sempre alla rete.
-const CACHE = "agenda-v52";
+// Salva la pagina per aprirla anche offline; i dati (/api e Supabase) si chiedono sempre alla rete.
+const CACHE = "agenda-v54";
 // Percorsi relativi alla cartella dell'app: funziona sia su localhost sia in una sottocartella (GitHub Pages).
 const BASE = self.registration.scope;
-const SHELL = ["", "index.html", "styles.css", "app.js", "supa.js", "menu.js", "manifest.webmanifest", "icon.svg"].map((p) => BASE + p);
-// Una nuova versione prende subito il posto della vecchia (senza aspettare che si chiudano tutte le schede).
-self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); });
+// Libreria Supabase a versione fissa (la stessa di index.html): senza di lei, offline la pagina resta senza dati e senza menu.
+const SUPA_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0";
+const SHELL = ["", "index.html", "styles.css", "app.js", "supa.js", "menu.js", "manifest.webmanifest", "icon.svg"].map((p) => BASE + p).concat(SUPA_JS);
+const KEEP = new Set(SHELL);
+// cache: "reload" evita di salvare copie vecchie prese dalla cache HTTP (GitHub Pages tiene i file 10 minuti).
+self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))))); });
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {
-  if (new URL(e.request.url).pathname.startsWith("/api/")) return;
-  e.respondWith(fetch(e.request, { cache: "no-cache" }).catch(() => caches.match(e.request)));
+  const req = e.request, url = new URL(req.url), bare = url.origin + url.pathname;
+  if (req.method !== "GET" || (url.origin === location.origin && url.pathname.startsWith("/api/"))) return;
+  const shell = KEEP.has(bare) || req.url === SUPA_JS || req.mode === "navigate";
+  if (!shell) return; // Supabase e il resto vanno diretti alla rete, senza passare di qui
+  e.respondWith(fetch(req, { cache: "no-cache" }).then((res) => {
+    // La copia offline segue l'ultima versione vista online (salvata senza ?v=, come nel precache).
+    if (res.ok && KEEP.has(bare)) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then((c) => c.put(bare, copy))); }
+    return res;
+  }).catch(async () => (await caches.match(req, { ignoreSearch: true })) || (req.mode === "navigate" ? caches.match(BASE) : Response.error())));
 });
 
 // Notifiche push: il server manda {title, body, tag, url}.

@@ -6,25 +6,35 @@ const TZ = "Europe/Rome";
 const CRIT_HOURS = [9, 16];
 const OWNER = { Francesco: "francesco", Alice: "alice" };
 
-/* "JWT expired": dal telefono l'app resta in background e il token scade senza rinnovarsi. Alla prima risposta 401 si rinnova la sessione e si riprova una volta. */
+/* "JWT expired": dal telefono l'app resta in background e una richiesta puo' partire con un token gia' scaduto.
+   Alla risposta 401 "JWT expired" si prende il token piu' recente (o si rinnova, una volta sola anche con piu' richieste
+   in parallelo: il refresh token e' monouso) e si riprova. Le chiamate di autenticazione non passano di qui.
+   Se il rinnovo fallisce (sessione revocata o scaduta) si segna SUPA.expired: l'app mostra l'invito ad accedere di nuovo. */
+let renewing = null;
+const renew = () => renewing || (renewing = sb.auth.refreshSession().finally(() => { renewing = null; }));
 async function fetchRenewing(url, opts = {}) {
   const r = await fetch(url, opts);
-  if (r.status !== 401 || !/JWT expired/i.test(await r.clone().text().catch(() => ""))) return r;
-  const { data } = await sb.auth.refreshSession();
-  if (!data?.session) return r;
+  if (r.status !== 401 || String(url).includes("/auth/v1/") || !/JWT expired/i.test(await r.clone().text().catch(() => ""))) return r;
+  const used = new Headers(opts.headers || {}).get("Authorization");
+  let session = (await sb.auth.getSession()).data.session;
+  if (!session || "Bearer " + session.access_token === used) session = (await renew().catch(() => ({ data: {} }))).data?.session;
+  if (!session) { SUPA.expired = true; return r; }
   const h = new Headers(opts.headers || {});
-  h.set("Authorization", "Bearer " + data.session.access_token);
+  h.set("Authorization", "Bearer " + session.access_token);
   return fetch(url, { ...opts, headers: h });
 }
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, { global: { fetch: fetchRenewing }, auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-// Quando l'app torna in primo piano, rinnova subito se il token e' scaduto.
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { sb.auth.startAutoRefresh(); sb.auth.getSession(); } });
-const SUPA = { session: null, people: null };
+// Al ritorno in primo piano supabase-js rinnova gia' da solo il token (ha un suo ascoltatore di visibilitychange).
+const SUPA = { session: null, people: null, expired: false };
 SUPA.ready = sb.auth.getSession().then(({ data }) => { SUPA.session = data.session; });
+let leaving = false; // uscita chiesta dall'utente: niente avviso "sessione scaduta"
 sb.auth.onAuthStateChange((ev, s) => {
   const primo = !SUPA.session && s; // appena entrati: ridisegna con i dati veri
+  const perso = SUPA.session && !s && ev === "SIGNED_OUT" && !leaving; // sessione chiusa dal server (refresh token revocato o scaduto)
   SUPA.session = s;
-  if (primo && typeof loadAll === "function") setTimeout(() => { state.week = null; loadAll(); }, 0);
+  if (s) SUPA.expired = false;
+  if (perso) { SUPA.expired = true; SUPA.people = null; }
+  if ((primo || perso) && typeof loadAll === "function") setTimeout(() => { state.week = null; loadAll(); }, 0);
   // Subito dopo l'accesso Google consegna il token di rinnovo: lo affidiamo alla funzione che lo conserva cifrato (una volta sola).
   if (s?.provider_refresh_token) {
     const done = "gtoken:" + s.user.id;
@@ -42,7 +52,7 @@ SUPA.login = () => sb.auth.signInWithOAuth({
   provider: "google",
   options: { redirectTo: new URL("./", location.href).href, scopes: "https://www.googleapis.com/auth/calendar.events", queryParams: { access_type: "offline", prompt: "consent" } },
 });
-SUPA.logout = async () => { await sb.auth.signOut(); location.reload(); };
+SUPA.logout = async () => { leaving = true; await sb.auth.signOut(); location.reload(); };
 
 // ---- orari di Roma ----
 const fmt = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -72,10 +82,12 @@ async function loadPeople() {
   if (SUPA.people) return SUPA.people;
   const { data, error } = await sb.from("members").select("id,name,role,user_id");
   if (error) throw new Error(error.message);
-  SUPA.people = Object.fromEntries(data.map((m) => [m.id, OWNER[m.name] || m.name.toLowerCase()]));
+  const people = Object.fromEntries(data.map((m) => [m.id, OWNER[m.name] || m.name.toLowerCase()]));
   const self = data.find((m) => m.user_id && m.user_id === SUPA.session?.user.id);
-  SUPA.self = self ? { id: self.id, key: SUPA.people[self.id], role: self.role } : null;
-  return SUPA.people;
+  SUPA.self = self ? { id: self.id, key: people[self.id], role: self.role } : null;
+  // Elenco vuoto = richiesta partita senza sessione valida (RLS): non lo tengo, altrimenti tutti gli eventi resterebbero "Casa".
+  if (data.length) SUPA.people = people;
+  return people;
 }
 
 /* ---- conferme fatte nell'app (tabella event_confirmations): nessuna scrittura su Google ----

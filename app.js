@@ -25,13 +25,17 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const pct = (m) => Math.max(0, Math.min(100, ((m - R0) / (R1 - R0)) * 100));
 const dayLabel = (iso) => cap(new Date(iso + "T12:00").toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" }));
 
+const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
 async function api(path, body) {
-  if (!body && window.SUPA) { const d = path === "/api/news" ? await SUPA.news() : await SUPA.data(path); if (d) return d; } // con l'accesso fatto i dati arrivano da Supabase
+  if (!window.SUPA) throw new Error(navigator.onLine ? "LIB" : "OFFLINE"); // libreria Supabase non caricata (supa.js fermo)
+  if (!body) { const d = path === "/api/news" ? await SUPA.news() : await SUPA.data(path); if (d) return d; } // con l'accesso fatto i dati arrivano da Supabase
   // Online (senza il server locale) i dati vengono solo da Supabase: senza accesso si mostra il pulsante Accedi.
-  if (!["localhost", "127.0.0.1"].includes(location.hostname)) {
+  if (!LOCAL) {
     await SUPA.ready;
     if (!SUPA.session) throw new Error("LOGIN");
-    return []; // proposte interne del server locale: online non esistono (le proposte vengono dal calendario)
+    // Proposte interne del server locale: online non esistono (le proposte vengono dal calendario). Null = sezione nascosta.
+    if (body) throw new Error("Proposte interne disponibili solo col server locale");
+    return null;
   }
   const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
   const data = await res.json();
@@ -254,7 +258,7 @@ function markNews(key, read) {
 }
 function wireSwipe(host) {
   host.querySelectorAll(".swipe").forEach((el) => {
-    const card = el.firstElementChild, key = el.dataset.key;
+    const card = el.querySelector(".card"), key = el.dataset.key; // la scheda, non lo sfondo (che e' il primo figlio)
     let x0 = null, y0 = 0, dx = 0, id = null, lock = null;
     el.addEventListener("pointerdown", (e) => { if (e.button) return; x0 = e.clientX; y0 = e.clientY; dx = 0; id = e.pointerId; lock = null; });
     el.addEventListener("pointermove", (e) => {
@@ -262,13 +266,13 @@ function wireSwipe(host) {
       const ddx = e.clientX - x0, ddy = e.clientY - y0;
       if (!lock && Math.hypot(ddx, ddy) > 8) lock = Math.abs(ddx) > Math.abs(ddy) * 1.4 ? "x" : "y";
       if (lock !== "x") return;
-      if (!el.hasPointerCapture(id)) el.setPointerCapture(id);
+      try { if (!el.hasPointerCapture(id)) el.setPointerCapture(id); } catch { /* puntatore gia' rilasciato */ }
       el.classList.add("drag"); dx = ddx; card.style.transition = "none"; card.style.transform = `translateX(${dx}px)`;
       el.classList.toggle("armed", Math.abs(dx) > el.offsetWidth * 0.3);
     });
-    const end = () => {
-      if (x0 === null) return;
-      const go = lock === "x" && Math.abs(dx) > el.offsetWidth * 0.3;
+    const end = (e) => {
+      if (x0 === null || e.pointerId !== id) return;
+      const go = e.type === "pointerup" && lock === "x" && Math.abs(dx) > el.offsetWidth * 0.3; // gesto annullato dal sistema: non conta
       x0 = null; card.style.transition = "transform .18s ease";
       if (go) { // esce di lato, poi le schede sotto salgono; vale a destra e a sinistra
         card.style.transition = "transform .22s ease, opacity .22s ease"; card.style.transform = `translateX(${dx > 0 ? "110%" : "-110%"})`; card.style.opacity = "0";
@@ -325,7 +329,7 @@ function calCard(p) {
 function renderProps() {
   $("title").textContent = "Proposte";
   $("subtitle").textContent = "Eventi da confermare tra voi due";
-  const items = state.props ? state.props.items : [];
+  const items = (state.props && state.props.items) || [];
   const open = items.filter((p) => p.status === "pending"), closed = items.filter((p) => p.status !== "pending");
   const me = `<div class="me"><div class="seg" role="group" aria-label="Chi sei">${["francesco", "alice"].map((k) => `<button data-me="${k}" aria-pressed="${state.me === k}">${who(k)} ${NAME[k]}</button>`).join("")}</div><button class="btn primary" id="new" ${state.me ? "" : "disabled"}>Nuova proposta</button></div>${state.me ? "" : '<p class="meta">Scegli chi sei per proporre o rispondere.</p>'}`;
   const warn = state.props && !state.props.canWrite ? `<p class="conf">Le conferme non finiscono ancora nel calendario: manca il permesso di scrittura. Lancia <b>python3 pwa/get_write_token.py</b> una volta.</p>` : "";
@@ -334,15 +338,18 @@ function renderProps() {
     + (done.length ? `<div class="section-title">Confermate</div>${done.map(calCard).join("")}` : "");
   const gone = state.dismissed.length ? `<details class="gone"${state.goneOpen ? " open" : ""}><summary>${TRASH}<span>Eliminati</span><em>${state.dismissed.length}</em></summary>${state.dismissed.map((d) =>
     `<div class="gone-row">${who(d.owner)}<span><b>${esc(d.title)}</b><small>${esc(cap(new Date(d.date + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" })))} · ${esc(d.time.replace("-", "–"))}</small></span>${state.canConfirm ? `<button class="cfm" data-restore="${d.eventId}" title="Ripristina" aria-label="Ripristina">${RESTORE}</button>` : ""}</div>`).join("")}</details>` : "";
-  $("view").innerHTML = cal + me + warn +
+  // Proposte interne (Chi sei, Nuova proposta) solo col server locale; online restano quelle dal calendario.
+  const local = state.props ? me + warn +
     (open.length ? open.map(propCard).join("") : `<div class="empty"><b>Nessuna proposta in sospeso</b>Proponi un impegno: l'altra persona vede subito se si sovrappone ad altro.</div>`) +
-    (closed.length ? `<div class="section-title">Chiuse</div>${closed.map(propCard).join("")}` : "") + gone;
+    (closed.length ? `<div class="section-title">Chiuse</div>${closed.map(propCard).join("")}` : "") : "";
+  const none = !state.props && !state.cal.length ? `<div class="empty"><b>Nessuna proposta</b>Gli eventi con «?» nel titolo compaiono qui.</div>` : "";
+  $("view").innerHTML = cal + none + local + gone;
 }
 
 /* ---------- caricamento e navigazione ---------- */
 function badges() {
   const n = unreadNews().length;
-  const p = (state.props && state.me ? state.props.items.filter((x) => x.status === "pending" && x.by !== state.me).length : 0) + state.cal.filter((x) => !x.confirmed).length;
+  const p = (state.props && state.props.items && state.me ? state.props.items.filter((x) => x.status === "pending" && x.by !== state.me).length : 0) + state.cal.filter((x) => !x.confirmed).length;
   for (const [id, v] of [["badge-news", n], ["badge-props", p]]) { $(id).hidden = !v; $(id).textContent = v; }
 }
 
@@ -362,15 +369,22 @@ async function loadAll() {
     const [week, alerts] = await Promise.all([fetchWeek(), atStart() ? api("/api/alerts") : []]);
     state.week = week; state.alerts = alerts;
     render();
-    const [news, props] = await Promise.all([state.offset === 0 && state.dayOff === 0 ? api("/api/news") : state.news, api("/api/proposals")]);
-    state.news = news; state.props = props;
+    // Novita' e proposte non devono cancellare la settimana gia' mostrata se falliscono.
+    const [news, props] = await Promise.all([state.offset === 0 && state.dayOff === 0 ? api("/api/news").catch((e) => { console.warn("Novità:", e.message); return state.news; }) : state.news,
+      api("/api/proposals").catch((e) => { console.warn("Proposte:", e.message); return state.props; })]);
+    state.news = news || []; state.props = props;
     [state.cal, state.dismissed] = await Promise.all([SUPA.proposals().catch(() => []), SUPA.dismissedList().catch(() => [])]);
     state.canConfirm = await SUPA.canConfirm().catch(() => false);
     state.selfKey = (SUPA.self && SUPA.self.key) || "";
     render();
   } catch (e) {
-    if (e.message === "LOGIN") { $("view").innerHTML = '<div class="err login"><button class="btn" id="login-go">Accedi con Google</button></div>'; return; }
-    $("view").innerHTML = `<div class="err"><b>Non riesco a leggere il calendario.</b><br>${esc(e.message)}<div class="actions"><button class="btn" id="retry">Riprova</button></div></div>`;
+    const expired = window.SUPA && (SUPA.expired || /JWT expired|refresh token/i.test(e.message));
+    if (e.message === "LOGIN" || expired) {
+      $("view").innerHTML = `<div class="err login">${expired ? "<b>Sessione scaduta: accedi di nuovo.</b>" : ""}<button class="btn" id="login-go">Accedi con Google</button></div>`; return;
+    }
+    const offline = e.message === "OFFLINE" || !navigator.onLine || /Failed to fetch|Load failed|NetworkError/i.test(e.message);
+    const msg = offline ? "Sei senza rete: riprova quando torna la connessione." : e.message === "LIB" ? "Componente di accesso non caricato: ricarica la pagina." : esc(e.message);
+    $("view").innerHTML = `<div class="err"><b>Non riesco a leggere il calendario.</b><br>${msg}<div class="actions"><button class="btn" id="retry">Riprova</button></div></div>`;
   }
 }
 
@@ -378,7 +392,7 @@ async function loadAll() {
 async function refreshAfterConfirm() {
   const [week, alerts, cal, dis] = await Promise.all([fetchWeek(), atStart() ? api("/api/alerts") : [], SUPA.proposals(), SUPA.dismissedList()]);
   state.week = week; state.alerts = alerts; state.cal = cal; state.dismissed = dis;
-  if (state.offset === 0 && state.dayOff === 0) state.news = await api("/api/news");
+  if (state.offset === 0 && state.dayOff === 0) state.news = (await api("/api/news")) || [];
   render();
 }
 
@@ -386,7 +400,7 @@ document.addEventListener("click", async (ev) => {
   const t = ev.target.closest("button");
   if (!t) return;
   if (t.id === "retry") return loadAll();
-  if (t.id === "login-go") return SUPA.login();
+  if (t.id === "login-go") return window.SUPA && SUPA.login();
   if (t.id === "prev" || t.id === "next") {
     const d = t.id === "next" ? 1 : -1;
     if (isMobile()) state.dayOff += daysShown() * d; else state.offset += d;

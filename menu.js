@@ -65,6 +65,7 @@ function renderMenu() {
 }
 
 async function refreshMenu() {
+  if (!window.SUPA) return renderMenu(); // libreria Supabase non caricata (es. offline): menu senza account
   await SUPA.ready;
   menuState.me = await SUPA.me().catch(() => null);
   menuState.push = menuState.me ? await SUPA.pushState().catch(() => "non-supportato") : "non-supportato";
@@ -85,7 +86,7 @@ document.addEventListener("click", async (ev) => {
   if (!t) return;
   if (t.dataset.themeSet) { applyThemeChoice(t.dataset.themeSet); if (typeof state !== "undefined") state.theme = t.dataset.themeSet; return renderMenu(); }
   try {
-    if (t.dataset.m === "login") return SUPA.login();
+    if (t.dataset.m === "login") return window.SUPA && SUPA.login();
     if (t.dataset.m === "logout") return SUPA.logout();
     if (t.dataset.m === "push") { if (menuState.push === "attive") await SUPA.disablePush(); else await SUPA.enablePush(); }
   } catch (e) { menuState.error = e.message; }
