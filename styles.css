@@ -358,3 +358,18 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 .gone.rsv .pair .rn { flex-basis: 100%; font: 500 13px var(--font); color: var(--dim); border-left: 3px solid var(--ink); padding-left: 6px; }
 .rnote-show { margin: 8px 0 0; padding: 6px 8px; border: 1px solid var(--line); font: 500 14px var(--font); }
 .rnote-show svg { vertical-align: -2px; margin-right: 6px; }
+
+/* novita': scorrimento laterale per segnare come letta */
+.swipe { position: relative; max-width: 760px; margin-bottom: 10px; touch-action: pan-y; user-select: none; -webkit-user-select: none; overflow: hidden; }
+.swipe .card { margin: 0; position: relative; will-change: transform; }
+.swipe-bg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; background: var(--soft); color: var(--dim); border: 1px solid var(--ink); }
+.swipe-bg svg { width: 22px; height: 22px; }
+.swipe.armed .swipe-bg { background: var(--c); color: #fff; }
+.swipe .card { padding-right: 52px; }
+.read-btn { position: absolute; top: 8px; right: 8px; padding: 5px 8px; }
+.swipe-bg { visibility: hidden; }
+.swipe.drag .swipe-bg { visibility: visible; }
+.card .read-btn { border-color: var(--dim); }
+.card .read-btn svg { color: var(--dim); }
+.readfold .gone-row b { text-decoration: none; }
+.readfold summary svg { color: var(--c); }

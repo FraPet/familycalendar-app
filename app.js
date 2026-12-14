@@ -239,13 +239,57 @@ function showEvent(e, date) {
 }
 
 /* ---------- Novita' ---------- */
+/* Novita' lette: si scorre la scheda di lato (o si trascina col mouse). Per ora solo su questo dispositivo. */
+const newsKey = (n) => [n.kind, n.title, n.when, n.at].join("|");
+const readNews = () => { try { return new Set(JSON.parse(localStorage.getItem("newsRead") || "[]")); } catch { return new Set(); } };
+const saveRead = (s) => localStorage.setItem("newsRead", JSON.stringify([...s].slice(-300)));
+const unreadNews = () => { const r = readNews(); return state.news.filter((n) => !r.has(newsKey(n))); };
+function newsCard(n, T) {
+  return `<div class="card k-${n.kind}"><button class="cfm read-btn" data-read="${esc(newsKey(n))}" title="Segna come letta" aria-label="Segna come letta">${CHECK}</button><div class="et">${T[n.kind]} · ${esc(n.at)}</div><h3>${esc(n.title)}</h3><div class="meta">${esc(n.when)}${n.location ? " · " + esc(n.location) : ""}</div>${n.diff ? `<div class="meta">${esc(n.diff)}</div>` : ""}<div class="meta">${n.kind === "new" && n.who ? "Aggiunto da " + NAME[n.who] : "Evento di " + NAME[n.owner]}</div></div>`;
+}
+function markNews(key, read) {
+  const r = readNews(); read ? r.add(key) : r.delete(key); saveRead(r);
+  badges();
+  renderNews();
+}
+function wireSwipe(host) {
+  host.querySelectorAll(".swipe").forEach((el) => {
+    const card = el.firstElementChild, key = el.dataset.key;
+    let x0 = null, y0 = 0, dx = 0, id = null, lock = null;
+    el.addEventListener("pointerdown", (e) => { if (e.button) return; x0 = e.clientX; y0 = e.clientY; dx = 0; id = e.pointerId; lock = null; });
+    el.addEventListener("pointermove", (e) => {
+      if (x0 === null || e.pointerId !== id) return;
+      const ddx = e.clientX - x0, ddy = e.clientY - y0;
+      if (!lock && Math.hypot(ddx, ddy) > 8) lock = Math.abs(ddx) > Math.abs(ddy) * 1.4 ? "x" : "y";
+      if (lock !== "x") return;
+      if (!el.hasPointerCapture(id)) el.setPointerCapture(id);
+      el.classList.add("drag"); dx = ddx; card.style.transition = "none"; card.style.transform = `translateX(${dx}px)`;
+      el.classList.toggle("armed", Math.abs(dx) > el.offsetWidth * 0.3);
+    });
+    const end = () => {
+      if (x0 === null) return;
+      const go = lock === "x" && Math.abs(dx) > el.offsetWidth * 0.3;
+      x0 = null; card.style.transition = "transform .18s ease";
+      if (go) { card.style.transform = `translateX(${dx > 0 ? "110%" : "-110%"})`; setTimeout(() => markNews(key, true), 180); }
+      else { card.style.transform = ""; el.classList.remove("armed"); setTimeout(() => el.classList.remove("drag"), 180); }
+    };
+    el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+  });
+}
 function renderNews() {
   $("title").textContent = "Novità";
   $("subtitle").textContent = "Cosa è cambiato dal settimanale di sabato";
   const T = { new: "Aggiunto", changed: "Modificato", cancelled: "Cancellato" };
-  $("view").innerHTML = state.news.length
-    ? state.news.map((n) => `<div class="card k-${n.kind}"><div class="et">${T[n.kind]} · ${esc(n.at)}</div><h3>${esc(n.title)}</h3><div class="meta">${esc(n.when)}${n.location ? " · " + esc(n.location) : ""}</div>${n.diff ? `<div class="meta">${esc(n.diff)}</div>` : ""}<div class="meta">${n.kind === "new" && n.who ? "Aggiunto da " + NAME[n.who] : "Evento di " + NAME[n.owner]}</div></div>`).join("")
-    : `<div class="empty"><b>Nessuna novità</b>Gli eventi aggiunti, spostati o cancellati dopo il settimanale compaiono qui.</div>`;
+  const r = readNews(), fresh = state.news.filter((n) => !r.has(newsKey(n))), seen = state.news.filter((n) => r.has(newsKey(n)));
+  const done = seen.length ? `<details class="gone readfold"${state.readOpen ? " open" : ""} id="read-fold"><summary>${CHECK}<span>Lette</span><em>${seen.length}</em></summary>${seen.map((n) =>
+    `<div class="gone-row"><span><b>${esc(n.title)}</b><small>${esc(n.when)}</small></span><button class="cfm" data-unread="${esc(newsKey(n))}" title="Riporta tra le novità" aria-label="Riporta tra le novità">${RESTORE}</button></div>`).join("")}</details>` : "";
+  $("view").innerHTML = (fresh.length
+    ? fresh.map((n) => `<div class="swipe" data-key="${esc(newsKey(n))}"><div class="swipe-bg">${CHECK}</div>${newsCard(n, T)}</div>`).join("")
+    : `<div class="empty"><b>Nessuna novità</b>${seen.length ? "Hai letto tutto." : "Gli eventi aggiunti, spostati o cancellati dopo il settimanale compaiono qui."}</div>`) + done;
+  wireSwipe($("view"));
+  $("view").querySelectorAll("[data-read]").forEach((b) => b.addEventListener("click", () => markNews(b.dataset.read, true)));
+  $("view").querySelectorAll("[data-unread]").forEach((b) => b.addEventListener("click", () => markNews(b.dataset.unread, false)));
+  const f = $("read-fold"); if (f) f.addEventListener("toggle", () => { state.readOpen = f.open; });
 }
 
 /* ---------- Proposte ---------- */
@@ -293,7 +337,7 @@ function renderProps() {
 
 /* ---------- caricamento e navigazione ---------- */
 function badges() {
-  const n = state.news.length;
+  const n = unreadNews().length;
   const p = (state.props && state.me ? state.props.items.filter((x) => x.status === "pending" && x.by !== state.me).length : 0) + state.cal.filter((x) => !x.confirmed).length;
   for (const [id, v] of [["badge-news", n], ["badge-props", p]]) { $(id).hidden = !v; $(id).textContent = v; }
 }
