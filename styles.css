@@ -938,7 +938,7 @@ button.cov-ck:hover { background: color-mix(in srgb, var(--ink) 6%, var(--panel)
 .cov-hint { margin: 0; padding: 6px 10px; font: 600 12px var(--font); color: var(--dim); border: 1px solid var(--line); border-top: 0; display: flex; gap: 6px; align-items: center; }
 .cov-pickd > .cov-chain { border-top: 1px solid var(--line); }
 .cov-pickd .cov-ck:not(.pick) { opacity: .55; }
-.cov-pickd .cov-ck.pick small::after { content: " · libero"; color: var(--ink); font-weight: 700; }
+.cov-pickd .cov-ck.pick.f small::after { content: " · libero"; color: var(--ink); font-weight: 700; }
 
 /* una riga per figlio: nome a sinistra una volta sola, nelle celle solo icona, ora e chi copre */
 .cov-kid { display: grid; place-items: center; padding: 3px 2px; border-bottom: 1px solid var(--line); }
@@ -1103,3 +1103,16 @@ a.mrow { text-decoration: none; cursor: pointer; } a.mrow:hover { background: va
 /* numero di oggi: sfondo del colore dello stato del giorno */
 .gh.today.st-ok b, .gh.today.st-warn b, .gh.today.st-bad b { background: var(--stc); color: #fff; }
 .gh.today.st-warn b { color: #151515; }
+/* postazione casa / ufficio nelle fasce di lavoro (0029): due icone, nessuna scelta = non indicata */
+.fm-loc { display: inline-flex; }
+.fm-loc button { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--ink); background: none; color: var(--ink); padding: 4px 7px; margin-left: -1px; cursor: pointer; }
+.fm-loc button:first-child { margin-left: 0; }
+.fm-loc button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.fm-slotlet svg { flex: none; }
+/* intestazione del turno: «Ludo — Alice» non si restringe sotto la sua misura; lo stato va a capo se non c'e' spazio */
+.cov-big { flex-wrap: wrap; row-gap: 6px; }
+.cov-big > .cov-link { flex: none; max-width: 100%; }
+.cov-big > .cov-st { white-space: nowrap; }
+/* casetta per tornare al calendario: solo fuori dalla Settimana (Famiglia, InBox, Proposte) */
+.homebtn { display: none; }
+body[data-tab]:not([data-tab="week"]) .homebtn { display: inline-grid; place-items: center; }

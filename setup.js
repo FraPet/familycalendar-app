@@ -16,6 +16,8 @@
     list: SV('<path d="M4 6h16M4 12h16M4 18h16"/>'),
     work: SV('<path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16"/>', 16),
     away: SV('<rect x="5" y="8" width="14" height="10"/><path d="M10 8V5h4v3M8 18v2M16 18v2"/>', 16),
+    pHome: SV('<path d="M4 11l8-7 8 7M6 10v10h12V10"/>', 16),
+    pOffice: SV('<path d="M5 20V4h10v16M15 9h4v11M9 8h2M9 12h2M9 16h2M3 20h18"/>', 16),
     home: SV('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'),
     people: SV('<circle cx="8" cy="8" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M2 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M15 20v-1.5a4 4 0 0 1 4-4h1"/>'),
     support: SV('<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>'),
@@ -66,7 +68,7 @@
 
   const COVT = () => (window.COVERAGE ? COVERAGE.COVERAGE_TEXT : { ui: { example: "Esempio" } });
   const F = { st: "idle", demo: localStorage.getItem("famDemoOn") === "1", mode: "all", step: 0, d: null, err: "" };
-  const empty = () => ({ family: null, me: null, members: [], calendars: [], member_work_hours: [], member_unavailability: [], member_work_overrides: [], ...Object.fromEntries(TABLES.map((t) => [t, []])) });
+  const empty = () => ({ family: null, me: null, members: [], calendars: [], member_work_hours: [], member_unavailability: [], member_work_overrides: [], member_location_days: [], ...Object.fromEntries(TABLES.map((t) => [t, []])) });
   const byCreated = (a, b) => String(a.created_at || "").localeCompare(String(b.created_at || ""));
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "x" + Date.now() + Math.random().toString(16).slice(2));
 
@@ -89,16 +91,17 @@
       const res = await Promise.all([sb.from("members").select("id,name,role,color,user_id,email,created_at"),
         sb.from("calendars").select("id,name,display_name,owner_member_id,kind,created_at"), ...TABLES.map((t) => sb.from(t).select("*")),
         sb.from("families").select("timezone").eq("id", row.family_id), sb.from("slot_substitutions").select("*"), sb.from("slot_forcings").select("*"),
-        sb.from("member_work_hours").select("*"), sb.from("member_unavailability").select("*"), sb.from("member_work_overrides").select("*"), sb.from("help_requests").select("*")]);
+        sb.from("member_work_hours").select("*"), sb.from("member_unavailability").select("*"), sb.from("member_work_overrides").select("*"), sb.from("help_requests").select("*"), sb.from("member_location_days").select("*")]);
       d.members = must(res[0]); d.calendars = must(res[1]);
       TABLES.forEach((t, i) => { d[t] = must(res[i + 2]); });
-      const [tz, subs, forc, wh, un, wo, hr] = res.slice(TABLES.length + 2);
+      const [tz, subs, forc, wh, un, wo, hr, ld] = res.slice(TABLES.length + 2);
       d.timezone = (!tz.error && tz.data[0] && tz.data[0].timezone) || "Europe/Rome";
       d.slot_substitutions = subs.error ? null : subs.data; // null = migrazione 0016 non ancora online
       d.slot_forcings = forc.error ? null : forc.data; // null = migrazione 0017 non ancora online
       d.member_work_hours = wh.error ? null : wh.data; // null = migrazione 0019 non ancora online
       d.member_unavailability = un.error ? null : un.data;
       d.member_work_overrides = wo.error ? null : wo.data; // null = migrazione 0020 non ancora online
+      d.member_location_days = ld.error ? null : ld.data; // null = migrazione 0029 non ancora online
       d.help_requests = hr.error ? null : hr.data; // null = migrazione 0021 non ancora online
       // stato degli inviti (solo gli adulti li leggono; senza la migrazione 0014 resta null)
       const inv = await sb.from("member_invites").select("member_id,status,expires_at").eq("status", "pending");
@@ -108,6 +111,7 @@
     async ins(t, row) { return must(await sb.from(t).insert(row).select().single()); },
     async upd(t, id, patch) { must(await sb.from(t).update(patch).eq("id", id)); },
     async del(t, id) { must(await sb.from(t).delete().eq("id", id)); },
+    async ups(t, row, onConflict) { return must(await sb.from(t).upsert(row, { onConflict }).select().single()); },
     async delWhere(t, col, v) { must(await sb.from(t).delete().eq(col, v)); },
     async setAssignees(slot, list) { must(await sb.rpc("set_slot_assignees", { p_slot: slot, p_list: list })); },
     async setSub(slot, date, who) { // sostituzione di un giorno: una per turno e giorno; who nullo = si torna alla catena
@@ -169,15 +173,16 @@
       this.put(d);
       return d;
     },
-    async load() { const d = this.get() || await this.seed(); for (const t of ["member_work_hours", "member_unavailability", "member_work_overrides"]) d[t] = d[t] || []; return { st: "ok", d }; }, // dati salvati prima della 0019: tabelle nuove vuote
-    mut(fn) { const d = this.get() || empty(); for (const t of ["member_work_hours", "member_unavailability", "member_work_overrides"]) d[t] = d[t] || []; const r = fn(d); this.put(d); return r; },
+    async load() { const d = this.get() || await this.seed(); for (const t of ["member_work_hours", "member_unavailability", "member_work_overrides", "member_location_days"]) d[t] = d[t] || []; return { st: "ok", d }; }, // dati salvati prima della 0019: tabelle nuove vuote
+    mut(fn) { const d = this.get() || empty(); for (const t of ["member_work_hours", "member_unavailability", "member_work_overrides", "member_location_days"]) d[t] = d[t] || []; const r = fn(d); this.put(d); return r; },
     async ins(t, row) { return this.mut((d) => { const r = { id: uuid(), created_at: new Date().toISOString(), ...row }; (d[t] = d[t] || []).push(r); return r; }); },
+    async ups(t, row, onConflict) { const ks = onConflict.split(","); return this.mut((d) => { const a = (d[t] = d[t] || []); const r = a.find((z) => ks.every((k) => z[k] === row[k])); if (r) { Object.assign(r, row); return r; } const n = { id: uuid(), created_at: new Date().toISOString(), ...row }; a.push(n); return n; }); },
     async upd(t, id, patch) { this.mut((d) => { const r = (d[t] || []).find((z) => z.id === id); if (r) Object.assign(r, patch); }); },
     async del(t, id) {
       this.mut((d) => {
         d[t] = (d[t] || []).filter((z) => z.id !== id);
         const drop = (tb, f) => { d[tb] = d[tb].filter((z) => !f(z)); };
-        if (t === "members") { drop("member_work_hours", (z) => z.member_id === id); drop("member_unavailability", (z) => z.member_id === id); drop("member_work_overrides", (z) => z.member_id === id); drop("routines", (z) => z.child_id === id); drop("critical_slots", (z) => z.child_id === id); drop("slot_assignees", (z) => z.member_id === id); }
+        if (t === "members") { drop("member_work_hours", (z) => z.member_id === id); drop("member_unavailability", (z) => z.member_id === id); drop("member_work_overrides", (z) => z.member_id === id); drop("member_location_days", (z) => z.member_id === id); drop("routines", (z) => z.child_id === id); drop("critical_slots", (z) => z.child_id === id); drop("slot_assignees", (z) => z.member_id === id); }
         if (t === "support_people") { drop("support_availability", (z) => z.support_id === id); drop("slot_assignees", (z) => z.support_id === id); }
         if (t === "critical_slots") { drop("slot_assignees", (z) => z.slot_id === id); drop("slot_exceptions", (z) => z.slot_id === id); }
         if (t === "vehicles") d.critical_slots.forEach((z) => { if (z.vehicle_id === id) z.vehicle_id = null; });
@@ -309,7 +314,7 @@
   function availHtml(m) {
     if (F.d.member_work_hours === null) return "";
     const kid = m.role !== "adult", wl = kid ? "Scuola" : "Al lavoro";
-    const work = workOf(m.id).map((w) => `<span class="fm-slotlet" title="${wl}${w.week_parity ? " · settimane " + w.week_parity : ""}">${kid ? ACT.school[1] : IC.work}${daysHtml(w.weekdays)}<b>${t5(w.starts)}–${t5(w.ends)}</b>${w.week_parity ? `<em class="fm-parb">${w.week_parity}</em>` : ""}</span>`).join("");
+    const work = workOf(m.id).map((w) => `<span class="fm-slotlet" title="${wl}${w.location === "home" ? " · casa" : w.location === "office" ? " · ufficio" : ""}${w.week_parity ? " · settimane " + w.week_parity : ""}">${kid ? ACT.school[1] : IC.work}${w.location === "home" ? IC.pHome : w.location === "office" ? IC.pOffice : ""}${daysHtml(w.weekdays)}<b>${t5(w.starts)}–${t5(w.ends)}</b>${w.week_parity ? `<em class="fm-parb">${w.week_parity}</em>` : ""}</span>`).join("");
     const away = awayOf(m.id).map((u) => { const inner = `${IC.away}<b>${dm(u.from_date)}${u.to_date !== u.from_date ? "–" + dm(u.to_date) : ""}${u.from_time ? " " + t5(u.from_time) + "–" + t5(u.to_time) : ""}</b>`;
       return isAdult() ? `<button type="button" class="fm-tag away" data-fa="edit" data-k="away" data-id="${u.id}" title="${x(u.note || "Non disponibile")}">${inner}</button>`
         : `<span class="fm-tag away" title="${x(u.note || "Non disponibile")}">${inner}</span>`; }).join("");
@@ -529,13 +534,14 @@
       case "seg": case "pick": return box(`<span class="fm-seg${f.type === "pick" ? " pick" : ""}"${f.none ? ' data-none="1"' : ""}>${f.opts.map(([k, html]) => `<button type="button" data-v="${x(k)}" aria-pressed="${String(v) === String(k)}">${html}</button>`).join("") || "—"}</span>`);
       case "color": return box(`<span class="fm-seg fm-colors">${PALETTE.map((c) => `<button type="button" data-v="${c}" aria-pressed="${v === c}" style="--o:${c}" aria-label="Colore ${c}"><i></i></button>`).join("")}</span>`);
       case "order": return box(`<ol class="fm-ord">${(v || []).map((k) => ordLi(k, f.opts)).join("")}</ol><div class="fm-pool">${f.opts.map(([k, html]) => `<button type="button" class="fm-pick" data-addp="${k}" ${(v || []).includes(k) ? "hidden" : ""}>${html}</button>`).join("")}</div>`);
-      case "avail": return box(`<div class="fm-avl"${f.parity ? ' data-par="1"' : ""}>${(v || []).slice().sort((a, b) => String(a.starts).localeCompare(String(b.starts))).map((a) => availRow(a, f.parity)).join("")}</div><button type="button" class="cfm fm-addfascia" data-addav="1" aria-label="Aggiungi fascia" title="Aggiungi una fascia (anche piu' fasce nello stesso giorno: pausa libera)">${IC.plus}<small>Fascia</small></button>${f.parity ? `<label class="fm-parfrom" title="Lunedi' della prima settimana A (solo se usi settimane A/B)">${IC.cal}<small>Prima sett. A</small><input type="date" data-parfrom value="${x(f.parityFrom || "")}"></label>` : ""}`);
+      case "avail": return box(`<div class="fm-avl"${f.parity ? ' data-par="1"' : ""}${f.loc ? ' data-loc="1"' : ""}>${(v || []).slice().sort((a, b) => String(a.starts).localeCompare(String(b.starts))).map((a) => availRow(a, f.parity, f.loc)).join("")}</div><button type="button" class="cfm fm-addfascia" data-addav="1" aria-label="Aggiungi fascia" title="Aggiungi una fascia (anche piu' fasce nello stesso giorno: pausa libera)">${IC.plus}<small>Fascia</small></button>${f.parity ? `<label class="fm-parfrom" title="Lunedi' della prima settimana A (solo se usi settimane A/B)">${IC.cal}<small>Prima sett. A</small><input type="date" data-parfrom value="${x(f.parityFrom || "")}"></label>` : ""}`);
       default: return `<label class="fm-f" data-field="${f.k}" data-type="input">${x(f.label)}<input name="${f.k}" type="${f.type}" value="${x(v ?? "")}"${f.req ? " required" : ""}${f.max ? ` maxlength="${f.max}"` : ""}${f.min != null ? ` min="${f.min}"` : ""}${f.maxv != null ? ` max="${f.maxv}"` : ""}${f.ph ? ` placeholder="${x(f.ph)}"` : ""} autocomplete="off"></label>`;
     }
   }
   const ordLi = (k, opts) => { const o = opts.find(([z]) => z === k); return `<li data-v="${k}">${o ? o[1] : "?"}<span class="fm-mv"><button type="button" data-mv="up" aria-label="Su">${IC.up}</button><button type="button" data-mv="down" aria-label="Giu">${IC.down}</button><button type="button" data-mv="rm" aria-label="Togli">${IC.close}</button></span></li>`; };
   const parBtns = (a) => `<span class="fm-par" role="group" aria-label="Settimane">${[["", "Ogni sett."], ["A", "A"], ["B", "B"]].map(([k, l]) => `<button type="button" data-par="${k}" aria-pressed="${(a.week_parity || "") === k}" title="${k ? "Solo settimane " + k : "Ogni settimana"}">${l}</button>`).join("")}</span>`;
-  const availRow = (a, par) => `<div class="fm-avr"><span class="fm-dayset">${DAYS.map((d, i) => `<button type="button" data-day="${i + 1}" aria-pressed="${(a.weekdays || []).includes(i + 1)}">${d}</button>`).join("")}</span><input type="time" value="${x(String(a.starts || "15:00").slice(0, 5))}" aria-label="Dalle"><input type="time" value="${x(String(a.ends || "19:00").slice(0, 5))}" aria-label="Alle">${par ? parBtns(a) : ""}<button type="button" class="cfm" data-rmav="1" aria-label="Togli">${IC.close}</button></div>`;
+  const locBtns = (a) => `<span class="fm-loc" role="group" aria-label="Postazione">${[["home", IC.pHome, "Casa"], ["office", IC.pOffice, "Ufficio"]].map(([k, ic, l]) => `<button type="button" data-loc="${k}" aria-pressed="${a.location === k}" aria-label="${l}" title="${l}">${ic}</button>`).join("")}</span>`;
+  const availRow = (a, par, loc) => `<div class="fm-avr"><span class="fm-dayset">${DAYS.map((d, i) => `<button type="button" data-day="${i + 1}" aria-pressed="${(a.weekdays || []).includes(i + 1)}">${d}</button>`).join("")}</span><input type="time" value="${x(String(a.starts || "15:00").slice(0, 5))}" aria-label="Dalle"><input type="time" value="${x(String(a.ends || "19:00").slice(0, 5))}" aria-label="Alle">${par ? parBtns(a) : ""}${loc ? locBtns(a) : ""}<button type="button" class="cfm" data-rmav="1" aria-label="Togli">${IC.close}</button></div>`;
 
   function readForm(form, spec) {
     const out = {};
@@ -547,7 +553,7 @@
       else if (f.type === "order") out[f.k] = [...el.querySelectorAll("li[data-v]")].map((li) => li.dataset.v);
       else if (f.type === "avail") out[f.k] = [...el.querySelectorAll(".fm-avr")].map((r) => { const pb = r.querySelector(".fm-par [aria-pressed=true]"), pf = el.querySelector("[data-parfrom]");
         return { weekdays: [...r.querySelectorAll("[data-day][aria-pressed=true]")].map((b) => +b.dataset.day), starts: r.querySelectorAll("input[type=time]")[0].value, ends: r.querySelectorAll("input[type=time]")[1].value,
-          week_parity: pb && pb.dataset.par ? pb.dataset.par : null, parityFrom: pf ? pf.value || null : null }; });
+          location: (r.querySelector(".fm-loc [aria-pressed=true]") || { dataset: {} }).dataset.loc || null, week_parity: pb && pb.dataset.par ? pb.dataset.par : null, parityFrom: pf ? pf.value || null : null }; });
       else out[f.k] = el.querySelector("input").value.trim();
     }
     return out;
@@ -601,8 +607,9 @@
         else if (b.dataset.mv === "rm") { const p = fld.querySelector(`[data-addp="${li.dataset.v}"]`); if (p) p.hidden = false; li.remove(); }
         return;
       }
+      if (b.dataset.loc && b.closest(".fm-loc")) { const was = b.getAttribute("aria-pressed") === "true"; b.closest(".fm-loc").querySelectorAll("button").forEach((z) => z.setAttribute("aria-pressed", "false")); b.setAttribute("aria-pressed", String(!was)); return; }
       if (b.dataset.par !== undefined && b.closest(".fm-par")) { b.closest(".fm-par").querySelectorAll("button").forEach((z) => z.setAttribute("aria-pressed", String(z === b))); return; }
-      if (b.dataset.addav) { const l = fld.querySelector(".fm-avl"); l.insertAdjacentHTML("beforeend", availRow({ weekdays: [1, 2, 3, 4, 5] }, l.dataset.par === "1")); return; }
+      if (b.dataset.addav) { const l = fld.querySelector(".fm-avl"); l.insertAdjacentHTML("beforeend", availRow({ weekdays: [1, 2, 3, 4, 5] }, l.dataset.par === "1", l.dataset.loc === "1")); return; }
       if (b.dataset.rmav) { b.closest(".fm-avr").remove(); return; }
       if (b.dataset.fx === "cancel") { dlg.close(); return; }
       if (b.dataset.fx === "del") {
@@ -638,7 +645,7 @@
         ...(self ? [] : [{ k: "role", type: "seg", label: "Ruolo", value: m ? m.role : "child", opts: Object.entries(ROLE).map(([k, [l, ic]]) => [k, `${ic}<small>${l}</small>`]) }]),
         { k: "color", type: "color", label: "Colore", value: m && m.color ? m.color : PALETTE[F.d.members.length % PALETTE.length] },
         ...(m && m.user_id ? [] : [{ k: "email", type: "email", label: "Email (accesso)", value: m ? m.email || "" : "", max: 120, ph: "solo adulti e ragazzi" }]),
-        ...(m && F.d.member_work_hours !== null ? [{ k: "work", type: "avail", parity: shiftWork(), label: m.role === "adult" ? "Al lavoro (non disponibile)" : "Scuola (non disponibile)", value: workOf(m.id), parityFrom: ((workOf(m.id).find((w) => w.week_parity) || {}).parity_from) || "" }] : [])];
+        ...(m && F.d.member_work_hours !== null ? [{ k: "work", type: "avail", parity: shiftWork(), loc: m.role === "adult", label: m.role === "adult" ? "Al lavoro (non disponibile)" : "Scuola (non disponibile)", value: workOf(m.id), parityFrom: ((workOf(m.id).find((w) => w.week_parity) || {}).parity_from) || "" }] : [])];
       const canDel = m && !self && !m.user_id;
       let made = m ? m.id : null; // creazione non atomica: dopo il primo inserimento riuscito un nuovo «Salva» aggiorna
       openForm(m ? m.name : "Persona", IC.people, spec, async (v) => {
@@ -649,10 +656,16 @@
         else made = (await api().ins("members", { ...row, family_id: fam() })).id;
         await api().afterMember(); // tutori mancanti (nuovo figlio, nuovo adulto, cambio di ruolo): l'errore si vede
         if (m && v.work) {
-          const kid = (row.role || m.role) !== "adult", old = workOf(m.id), today = new Date().toLocaleDateString("sv-SE");
-          const rows = v.work.map((a) => ({ member_id: m.id, family_id: fam(), weekdays: a.weekdays, starts: a.starts, ends: a.ends, ...(kid ? { label: "Scuola" } : {}), ...(a.week_parity ? { week_parity: a.week_parity, parity_from: mondayOf(a.parityFrom || today) } : {}) }));
-          try { await replaceRows("member_work_hours", old, rows); }
-          catch (e) { if (row.role === "child" || (!row.role && m.role === "child")) throw chipError("0028", "non ancora online"); throw e; } // prima della 0028 il database rifiuta i figli
+          const kid = (row.role || m.role) !== "adult"; let old = workOf(m.id); const today = new Date().toLocaleDateString("sv-SE");
+          const useLoc = !kid && (v.work.some((a) => a.location) || old.some((w) => "location" in w)); // postazione (0029): solo adulti
+          const mk = (withLoc) => v.work.map((a) => ({ member_id: m.id, family_id: fam(), weekdays: a.weekdays, starts: a.starts, ends: a.ends, ...(kid ? { label: "Scuola" } : {}), ...(withLoc ? { location: a.location || null } : {}), ...(a.week_parity ? { week_parity: a.week_parity, parity_from: mondayOf(a.parityFrom || today) } : {}) }));
+          try { await replaceRows("member_work_hours", old, mk(useLoc)); }
+          catch (e) {
+            if (useLoc && colMissing(e, ["location"])) { // 0029 non ancora online: salvo senza postazione e lo dico
+              await replaceRows("member_work_hours", old, mk(false)); await F.reload(); old = workOf(m.id);
+              throw chipError("0029", "non ancora online");
+            }
+            if (row.role === "child" || (!row.role && m.role === "child")) throw chipError("0028", "non ancora online"); throw e; } // prima della 0028 il database rifiuta i figli
         }
       }, canDel ? () => api().del("members", m.id) : null, (v) => need(v.name, "Nome?") || need(!v.email || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email), "Email?") || need(!v.work || v.work.every((a) => a.weekdays.length && a.starts && a.ends && a.ends > a.starts), "Fascia?"));
     },
@@ -677,16 +690,28 @@
       const [mid, date] = String(id).split("|"), m = mem(mid); if (!m || !date) return;
       const o = (F.d.member_work_overrides || []).find((z) => z.member_id === mid && z.on_date === date);
       const std = (F.d.member_work_hours || []).filter((w) => w.member_id === mid);
-      const spec = [{ k: "free", type: "seg", label: "Quel giorno", value: o && o.starts ? "no" : "si", opts: [["si", "Libero"], ["no", "Orario diverso"]] },
+      const ld = (F.d.member_location_days || []).find((z) => z.member_id === mid && z.on_date === date), adult = m.role === "adult";
+      const spec = [{ k: "free", type: "seg", label: "Quel giorno", value: o ? (o.starts ? "no" : "si") : "std", opts: [["std", "Come sempre"], ["si", "Libero"], ["no", "Orario diverso"]] },
         { k: "st", type: "time", label: "Al lavoro dalle", value: o && o.starts ? t5(o.starts) : "" },
         { k: "en", type: "time", label: "Alle", value: o && o.ends ? t5(o.ends) : "" },
-        { k: "note", type: "text", label: "Nota", value: o ? o.note || "" : "", max: 120, ph: "permesso, smart working…" }];
+        { k: "note", type: "text", label: "Nota", value: o ? o.note || "" : "", max: 120, ph: "permesso, smart working…" },
+        ...(adult ? [{ k: "loc", type: "seg", label: "Postazione", value: ld ? ld.location : "", opts: [["", "<small>Come sempre</small>"], ["home", IC.pHome + "<small>Casa</small>"], ["office", IC.pOffice + "<small>Ufficio</small>"]] }] : [])];
       openForm(`${m.name}: ${m.role === "adult" ? "lavoro" : "scuola"} del ${date.split("-").reverse().join("/")}`, m.role === "adult" ? IC.work : ACT.school[1], spec, async (v) => {
-        const row = { starts: v.free === "si" ? null : v.st, ends: v.free === "si" ? null : v.en, note: v.note };
-        if (o) return api().upd("member_work_overrides", o.id, row);
-        await api().ins("member_work_overrides", { ...row, member_id: m.id, family_id: fam(), on_date: date });
+        if (v.free === "std") { if (o) await api().del("member_work_overrides", o.id); } // orario come sempre (eventuale variazione tolta)
+        else {
+          const row = { starts: v.free === "si" ? null : v.st, ends: v.free === "si" ? null : v.en, note: v.note };
+          if (o) await api().upd("member_work_overrides", o.id, row);
+          else await api().ins("member_work_overrides", { ...row, member_id: m.id, family_id: fam(), on_date: date });
+        }
+        if (adult && (v.loc || ld)) { // postazione del giorno (0029): scelta = upsert, «come sempre» = riga tolta
+          if (F.d.member_location_days === null) throw chipError("0029", "non ancora online");
+          try {
+            if (v.loc) await api().ups("member_location_days", { member_id: m.id, family_id: fam(), on_date: date, location: v.loc }, "member_id,on_date");
+            else if (ld) await api().del("member_location_days", ld.id);
+          } catch (e) { if (/member_location_days|schema cache|does not exist/i.test(String(e && e.message))) throw chipError("0029", "non ancora online"); throw e; }
+        }
       }, o ? () => api().del("member_work_overrides", o.id) : null,
-      (v) => need(v.free === "si" || (v.st && v.en && v.en > v.st), "Orario?"));
+      (v) => need(v.free === "si" || v.free === "std" || (v.st && v.en && v.en > v.st), "Orario?"));
     },
     support(id) {
       const s = id ? sup(id) : null;
@@ -1015,7 +1040,7 @@
     /** Orari di lavoro e periodi «fuori» per la griglia della settimana (null se i dati non sono pronti). */
     availability() {
       const d = F.d; if (!d || F.st !== "ok") return null;
-      return { work: d.member_work_hours || [], away: d.member_unavailability || [], over: d.member_work_overrides || [], key: (typeof SUPA !== "undefined" && SUPA.people) || {} };
+      return { work: d.member_work_hours || [], away: d.member_unavailability || [], over: d.member_work_overrides || [], locDays: d.member_location_days || [], key: (typeof SUPA !== "undefined" && SUPA.people) || {} };
     },
     /** Dati per il motore di copertura (coverage.js) senza gli eventi, o null se la famiglia non ha turni (la riga
      *  «Copertura» non compare). In Anteprima i dati sono quelli del dispositivo. `force` rilegge. */
