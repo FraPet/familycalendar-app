@@ -996,7 +996,6 @@ loadAll();
   const view = $("view"), main = view.parentElement;
   const ANIM = 200, BACK = 160; // ms: passaggio al periodo accanto, ritorno al posto
   let phase = "idle", id = null, x0 = 0, y0 = 0, dx = 0, t0 = 0, W = 1, peek = null, nb = null;
-  const touches = new Set(); // dita appoggiate: con due dita (zoom) niente scorrimento
   const free = (e) => !e.target.closest("table, input, textarea, select, dialog, .swipe, .no-swipe, details[open] .fan");
   const key = () => [state.view, state.offset, state.dayOff, gridSpan(), isMobile()].join("|");
   const shift = (d) => { if (usesDays()) state.dayOff += d * daysShown(); else state.offset += d; };
@@ -1053,7 +1052,6 @@ loadAll();
     main.querySelectorAll(".sw-peek").forEach((n) => n.remove());
     view.style.transition = view.style.transform = view.style.opacity = view.style.willChange = "";
     main.classList.remove("sw-on");
-    if (id !== null) try { if (view.hasPointerCapture(id)) view.releasePointerCapture(id); } catch (e) { /* gia' rilasciato */ }
     id = null; dx = 0; phase = "idle";
   };
   /** Torna al posto (dito alzato sotto soglia, gesto annullato). */
@@ -1097,37 +1095,38 @@ loadAll();
     if (phase === "drag") back().catch(() => clean());
   };
 
-  view.addEventListener("pointerdown", (e) => {
-    if (phase !== "idle" || touches.size > 1 || e.pointerType !== "touch" || state.tab !== "week" || !free(e)) return;
+  // Eventi di tocco (non pointer): il browser non puo' "rubare" il gesto con un pointercancel a meta' trascinamento,
+  // e una volta deciso che e' orizzontale si blocca lo scorrimento della pagina con preventDefault.
+  const pt = (e) => { for (const t of e.changedTouches) if (t.identifier === id) return t; return null; };
+  view.addEventListener("touchstart", (e) => {
+    if (e.touches.length > 1) return abort(false); // un secondo dito (zoom): il gesto si annulla
+    if (phase !== "idle" || state.tab !== "week" || !free(e)) return;
     clean(); // per sicurezza: si parte sempre da pulito
-    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = 0; t0 = Date.now(); phase = "down";
+    const t = e.changedTouches[0];
+    id = t.identifier; x0 = t.clientX; y0 = t.clientY; dx = 0; t0 = Date.now(); phase = "down";
     prefetch();
-  });
-  window.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "touch") { if (e.isPrimary) touches.clear(); touches.add(e.pointerId); } // primo dito: si riparte da zero
-    if (id !== null && e.pointerId !== id) abort(false); // un secondo dito: il gesto si annulla
-  }, true);
-  window.addEventListener("pointermove", (e) => {
-    if (e.pointerId !== id || (phase !== "down" && phase !== "drag")) return;
-    const ddx = e.clientX - x0, ddy = e.clientY - y0;
+  }, { passive: true });
+  window.addEventListener("touchmove", (e) => {
+    if (id === null || (phase !== "down" && phase !== "drag")) return;
+    const t = pt(e); if (!t) return;
+    const ddx = t.clientX - x0, ddy = t.clientY - y0;
     if (phase === "down") {
       if (Math.hypot(ddx, ddy) <= 10) return;
       if (Math.abs(ddx) <= Math.abs(ddy) * 1.5 || state.tab !== "week") return clean(); // verticale: scorre la pagina
       phase = "drag";
-      try { view.setPointerCapture(id); } catch (err) { /* gli eventi arrivano comunque a window */ }
       main.classList.add("sw-on");
       view.style.willChange = "transform";
       W = view.getBoundingClientRect().width || 1;
       openPeek();
     }
+    if (e.cancelable) e.preventDefault(); // orizzontale: la pagina resta ferma
     dx = ddx;
     if (!peek) openPeek(); // i vicini sono arrivati a gesto iniziato
     if (peek) return place(dx, 0);
     view.style.transition = "none"; view.style.transform = `translate3d(${dx * 0.9}px,0,0)`; view.style.opacity = String(1 - Math.min(Math.abs(dx) / W, 0.6) * 0.6);
-  }, true);
-  window.addEventListener("pointerup", (e) => {
-    if (e.pointerType === "touch") touches.delete(e.pointerId);
-    if (e.pointerId !== id) return;
+  }, { passive: false });
+  window.addEventListener("touchend", (e) => {
+    if (id === null || !pt(e)) return;
     if (phase === "down") return clean(); // tocco semplice: ci pensa il click
     if (phase !== "drag") return;
     const fast = Math.abs(dx) > 30 && Math.abs(dx) / Math.max(Date.now() - t0, 1) > 0.5;
@@ -1139,13 +1138,9 @@ loadAll();
       catch (err) { console.warn("Scorrimento:", err); }
       finally { clean(); }
     })();
-  }, true);
-  window.addEventListener("pointercancel", (e) => {
-    if (e.pointerType === "touch") touches.delete(e.pointerId);
-    if (e.pointerId === id) abort(false);
-  }, true);
-  view.addEventListener("lostpointercapture", (e) => { if (e.pointerId === id && phase === "drag") abort(false); });
-  document.addEventListener("visibilitychange", () => { if (document.hidden) { touches.clear(); abort(true); } });
+  });
+  window.addEventListener("touchcancel", (e) => { if (id !== null && pt(e)) abort(false); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) abort(true); });
   window.addEventListener("resize", () => { if (phase === "drag" && Math.abs(view.getBoundingClientRect().width - W) > 1) abort(true); }); // rotazione: la larghezza misurata non vale piu'
   window.swipePrefetch = (force) => { if (state.tab === "week" && state.week && phase === "idle") prefetch(force); }; // a ogni disegno della settimana
   window.swipeState = () => ({ phase, peek: !!peek, id }); // per le prove
