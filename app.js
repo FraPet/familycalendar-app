@@ -750,7 +750,7 @@ function renderProps() {
   const items = (state.props && state.props.items) || [];
   const open = items.filter((p) => p.status === "pending"), closed = items.filter((p) => p.status !== "pending" && p.status !== "confirmed"), acceptedLocal = items.filter((p) => p.status === "confirmed");
   const me = `<div class="me"><div class="seg" role="group" aria-label="Chi sei">${["francesco", "alice"].map((k) => `<button data-me="${k}" aria-pressed="${state.me === k}">${who(k)} ${esc(NAME[k])}</button>`).join("")}</div><button class="btn primary" id="new" ${state.me ? "" : "disabled"}>Nuova proposta</button></div>${state.me ? "" : '<p class="meta">Scegli chi sei per proporre o rispondere.</p>'}`;
-  const warn = state.props && !state.props.canWrite ? `<p class="conf">Le conferme non finiscono ancora nel calendario: manca il permesso di scrittura. Lancia <b>python3 pwa/get_write_token.py</b> una volta.</p>` : "";
+  const warn = state.props && !state.props.canWrite ? `<p class="conf">Le conferme non finiscono ancora nel calendario: manca il permesso di scrittura. Lancia <b>python3 server_locale/get_write_token.py</b> una volta.</p>` : "";
   const todo = state.cal.filter((p) => !p.confirmed), done = state.cal.filter((p) => p.confirmed);
   const cal = (todo.length ? `<div class="section-title">Dal calendario (con «?»)</div>${todo.map(calCard).join("")}` : "")
     ;
@@ -766,7 +766,7 @@ function renderProps() {
     (open.length ? open.map(propCard).join("") : `<div class="empty"><b>Nessuna proposta in sospeso</b>Proponi un impegno: l'altra persona vede subito se si sovrappone ad altro.</div>`) +
     (closed.length ? `<div class="section-title">Chiuse</div>${closed.map(propCard).join("")}` : "") : "";
   const none = !state.props && !state.cal.length ? `<div class="empty"><b>Nessuna proposta</b>Gli eventi con «?» nel titolo compaiono qui.</div>` : "";
-  const tip = `<p class="tip">${SVG('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>', 18)}<span>Per creare una nuova proposta crea un evento sul tuo account Google Calendar. Nel nome inserisci un <b>?</b> alla fine per trasformarlo automaticamente in una proposta in FamilyCalendar.</span></p>`;
+  const tip = `<p class="tip">${SVG('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>', 18)}<span>Per creare una nuova proposta crea un evento sul tuo account Google Calendar. Nel nome inserisci un <b>?</b> alla fine per trasformarlo automaticamente in una proposta in Family Juggle.</span></p>`;
   $("view").innerHTML = tip + cal + none + local + arch + hid + gone;
   const hf = $("hid-fold"); if (hf) hf.addEventListener("toggle", () => { state.hidOpen = hf.open; });
   const af = $("arch-fold"); if (af) af.addEventListener("toggle", () => { state.archOpen = af.open; });

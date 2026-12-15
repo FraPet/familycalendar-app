@@ -67,7 +67,7 @@ function sections() {
 function renderMenu() {
   const err = menuState.error ? `<div class="merr" role="alert">${mesc(menuState.error)}</div>` : "";
   menuEl().innerHTML = err + sections().map((s) => `<div class="msec"><div class="mtitle">${s.title}</div>${s.rows.join("")}</div>`).join("") +
-    `<div class="mfoot">FamilyCalendar · versione di prova</div>`;
+    `<div class="mfoot">Family Juggle · versione di prova</div>`;
   btnEl().innerHTML = I.gear + `<i class="mdot" ${menuState.me ? "hidden" : ""}></i>`; // puntino: manca l'accesso
 }
 

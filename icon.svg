@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#c0392b"/><text x="50" y="68" font-size="56" text-anchor="middle">📅</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#151515"/><rect x="100" y="132" width="312" height="296" fill="#ffffff"/>
+<rect x="100" y="132" width="312" height="68" fill="#ffd23f"/>
+<path d="M296 226 V330 A52 52 0 0 1 195.1 347.8" fill="none" stroke="#151515" stroke-width="54"/>
+<rect x="350" y="60" width="72" height="72" fill="#f78fb8" transform="rotate(18 386 96)"/>
+<rect x="424" y="170" width="44" height="44" fill="#7f95ff" transform="rotate(-24 446 192)"/></svg>

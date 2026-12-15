@@ -28,6 +28,7 @@ button { cursor: pointer; }
 .testa { background: #000; color: #fff; position: sticky; top: 0; z-index: 10; padding-top: env(safe-area-inset-top); }
 .barra { max-width: 1240px; margin: auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 clamp(12px, 2.4vw, 32px); }
 .marchio { padding: 14px 0; font: 800 clamp(14px, 3.4vw, 20px)/1 var(--font); letter-spacing: .22em; text-transform: uppercase; text-align: center; }
+.marchio img { width: 1.4em; height: 1.4em; vertical-align: -.35em; margin-right: .55em; }
 .util { background: none; border: 0; color: #fff; font: 600 14px var(--font); padding: 8px 0; }
 .util:hover { text-decoration: underline; text-underline-offset: 5px; }
 .util.dx { justify-self: end; } .util[hidden] { display: none; }

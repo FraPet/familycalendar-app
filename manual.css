@@ -107,3 +107,10 @@
   .mn *, .mn *::before { animation: none !important; }
   .mn-panel, .mn-push { transform: none; } .mn-after, .mn-pop, .mn-form, .mn-day i, .mn-t.me { opacity: 1; } .mn-type { width: auto; }
 }
+
+/* benvenuto: logo esteso, chiaro o scuro secondo il tema */
+.mn-logo { width: 100%; display: flex; justify-content: center; }
+.mn-logo img { width: min(100%, 460px); height: auto; max-height: 150px; }
+.mn-logo .lg-s { display: none; }
+:root[data-theme="dark"] .mn-logo .lg-c { display: none; } :root[data-theme="dark"] .mn-logo .lg-s { display: block; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mn-logo .lg-c { display: none; } :root:not([data-theme="light"]) .mn-logo .lg-s { display: block; } }

@@ -10,6 +10,8 @@
 
   // ogni scheda: titolo breve, scena animata, una o due righe
   const SLIDES = [
+    { t: "Benvenuto", scene: `<div class="mn-logo"><img class="lg-c" src="logo-chiaro.svg" alt=""><img class="lg-s" src="logo-scuro.svg" alt=""></div>`,
+      d: "Family Juggle tiene in aria gli impegni di tutta la famiglia: scuola, sport, lavoro, chi accompagna e chi va a prendere. Scorri per vedere come funziona." },
     { t: "Settimana", scene: `<div class="mn-grid">
         <div class="mn-col"><b class="mn-ev o-f" style="top:14%;height:22%">Dentista</b><b class="mn-ev o-casa" style="top:52%;height:18%">Spesa</b></div>
         <div class="mn-col"><b class="mn-ev o-a mn-hit" style="top:30%;height:26%">Riunione</b>${TAP}</div>
