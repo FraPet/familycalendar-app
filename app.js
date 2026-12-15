@@ -995,7 +995,10 @@ loadAll();
 (function swipeNav() {
   const view = $("view"), main = view.parentElement;
   const ANIM = 200, BACK = 160; // ms: passaggio al periodo accanto, ritorno al posto
-  let phase = "idle", id = null, x0 = 0, y0 = 0, dx = 0, t0 = 0, W = 1, peek = null, nb = null;
+  let phase = "idle", id = null, x0 = 0, y0 = 0, dx = 0, t0 = 0, W = 1, peek = null, nb = null, el = view;
+  // si muove solo la griglia del calendario: pulsanti e avvisi sopra restano fermi
+  const mover = () => view.querySelector(":scope > .calwrap") || view;
+  const calOnly = (html) => { const t = document.createElement("template"); t.innerHTML = html; const c = t.content.querySelector(".calwrap"); return c ? c.outerHTML : html; };
   const free = (e) => !e.target.closest("table, input, textarea, select, dialog, .swipe, .no-swipe, details[open] .fan");
   const key = () => [state.view, state.offset, state.dayOff, gridSpan(), isMobile()].join("|");
   const shift = (d) => { if (usesDays()) state.dayOff += d * daysShown(); else state.offset += d; };
@@ -1005,7 +1008,7 @@ loadAll();
   const htmlFor = (week, d) => {
     const keep = { week: state.week, alerts: state.alerts, offset: state.offset, dayOff: state.dayOff, laid: state.laid, covOcc: state.covOcc, covIn: state.covIn, evReg: state.evReg };
     const n = state.evReg ? state.evReg.length : 0;
-    try { shift(d); state.week = week; state.alerts = []; return weekHtml().replace(/\sid="[^"]*"/g, ""); } // niente id doppi (es. #now)
+    try { shift(d); state.week = week; state.alerts = []; return calOnly(weekHtml().replace(/\sid="[^"]*"/g, "")); } // niente id doppi (es. #now)
     finally { Object.assign(state, keep); if (state.evReg) state.evReg.length = n; }
   };
   /** Scarica i periodi accanto; con force si rinfrescano, ma quelli gia' pronti restano usabili nel frattempo. */
@@ -1014,7 +1017,7 @@ loadAll();
     if (!force && nb && nb.k === k) return;
     const old = nb && nb.k === k ? nb : null, mine = (nb = { k, prev: old && old.prev, next: old && old.next });
     [[-1, "prev"], [1, "next"]].forEach(([d, name]) => {
-      try { Promise.resolve(fetchWeek(d)).then((w) => { if (nb === mine && w && w.days) mine[name] = w; }).catch(() => {}); } catch (e) { /* resta il passaggio semplice */ }
+      try { Promise.resolve(fetchWeek(d)).then((w) => { if (nb === mine && w && w.days) { mine[name] = w; mine[name + "H"] = null; setTimeout(() => { if (nb === mine && mine[name] === w && phase === "idle") try { mine[name + "H"] = htmlFor(w, d); } catch (e) { /* si disegna al gesto */ } }, 0); } }).catch(() => {}); } catch (e) { /* resta il passaggio semplice */ }
     });
   };
   /** Livello con le due anteprime, alla stessa altezza e larghezza di #view. False se i vicini non ci sono o qualcosa fallisce. */
@@ -1022,8 +1025,8 @@ loadAll();
     if (peek) return true;
     if (!ready()) return false;
     try {
-      const prev = htmlFor(nb.prev, -1), next = htmlFor(nb.next, 1);
-      const vr = view.getBoundingClientRect(), mr = main.getBoundingClientRect();
+      const prev = nb.prevH || htmlFor(nb.prev, -1), next = nb.nextH || htmlFor(nb.next, 1);
+      const vr = el.getBoundingClientRect(), mr = main.getBoundingClientRect();
       W = vr.width || W;
       const p = document.createElement("div");
       p.className = "sw-peek"; p.inert = true; p.setAttribute("aria-hidden", "true");
@@ -1035,22 +1038,24 @@ loadAll();
   };
   const place = (px, ms) => {
     const tr = ms ? `transform ${ms}ms ease-out` : "none", tf = `translate3d(${px}px,0,0)`;
-    view.style.transition = tr; view.style.transform = tf; view.style.opacity = "";
+    el.style.transition = tr; el.style.transform = tf; el.style.opacity = "";
     if (peek) { peek.style.transition = tr; peek.style.transform = tf; }
   };
   /** Fine di una transizione di #view, o al piu' tardi ms+80 (transitionend puo' non arrivare). */
   const settle = (ms) => new Promise((res) => {
     let t = null;
-    const fin = () => { view.removeEventListener("transitionend", onEnd); clearTimeout(t); res(); };
-    const onEnd = (e) => { if (e.target === view && e.propertyName === "transform") fin(); };
-    view.addEventListener("transitionend", onEnd); t = setTimeout(fin, ms + 80);
+    const m = el;
+    const fin = () => { m.removeEventListener("transitionend", onEnd); clearTimeout(t); res(); };
+    const onEnd = (e) => { if (e.target === m && e.propertyName === "transform") fin(); };
+    m.addEventListener("transitionend", onEnd); t = setTimeout(fin, ms + 80);
   });
   /** Stato pulito, sempre: niente anteprime, transform, classi o cattura del dito. Si puo' chiamare piu' volte. */
   const clean = () => {
     if (peek) peek.remove();
     peek = null;
     main.querySelectorAll(".sw-peek").forEach((n) => n.remove());
-    view.style.transition = view.style.transform = view.style.opacity = view.style.willChange = "";
+    for (const n of [view, el]) n.style.transition = n.style.transform = n.style.opacity = n.style.willChange = "";
+    el = view;
     main.classList.remove("sw-on");
     id = null; dx = 0; phase = "idle";
   };
@@ -1059,7 +1064,7 @@ loadAll();
     phase = "anim";
     try {
       if (peek) place(0, BACK);
-      else { view.style.transition = `transform ${BACK}ms ease, opacity ${BACK}ms ease`; view.style.transform = "translate3d(0,0,0)"; view.style.opacity = ""; }
+      else { el.style.transition = `transform ${BACK}ms ease, opacity ${BACK}ms ease`; el.style.transform = "translate3d(0,0,0)"; el.style.opacity = ""; }
       await settle(BACK);
     } finally { clean(); }
   };
@@ -1076,7 +1081,8 @@ loadAll();
   /** Senza anteprime (vicini non ancora scaricati): esce, carica, rientra dall'altro lato appena c'e' il primo disegno. */
   const commitSlide = async (d) => {
     main.classList.add("sw-on");
-    view.style.transition = "transform 120ms ease, opacity 120ms ease"; view.style.transform = `translate3d(${-d * 100}%,0,0)`; view.style.opacity = "0";
+    if (el === view) el = mover();
+    el.style.transition = "transform 120ms ease, opacity 120ms ease"; el.style.transform = `translate3d(${-d * 100}%,0,0)`; el.style.opacity = "0";
     await settle(120);
     shift(d); state.week = null;
     await new Promise((res) => {
@@ -1084,9 +1090,11 @@ loadAll();
       const done = () => { clearTimeout(t); res(); };
       try { Promise.resolve(loadAll(done)).then(done, done); } catch (e) { done(); }
     });
-    view.style.transition = "none"; view.style.transform = `translate3d(${d * 100}%,0,0)`; view.style.opacity = "0";
-    void view.offsetWidth;
-    view.style.transition = "transform 180ms ease, opacity 180ms ease"; view.style.transform = "translate3d(0,0,0)"; view.style.opacity = "";
+    const old = el; el = mover(); // la griglia ridisegnata e' un elemento nuovo
+    if (old !== el) old.style.transition = old.style.transform = old.style.opacity = "";
+    el.style.transition = "none"; el.style.transform = `translate3d(${d * 100}%,0,0)`; el.style.opacity = "0";
+    void el.offsetWidth;
+    el.style.transition = "transform 180ms ease, opacity 180ms ease"; el.style.transform = "translate3d(0,0,0)"; el.style.opacity = "";
     await settle(180);
   };
   /** Gesto interrotto (pointercancel, secondo dito, cambio scheda, rotazione...). */
@@ -1115,15 +1123,16 @@ loadAll();
       if (Math.abs(ddx) <= Math.abs(ddy) * 1.5 || state.tab !== "week") return clean(); // verticale: scorre la pagina
       phase = "drag";
       main.classList.add("sw-on");
-      view.style.willChange = "transform";
-      W = view.getBoundingClientRect().width || 1;
+      el = mover();
+      el.style.willChange = "transform";
+      W = el.getBoundingClientRect().width || 1;
       openPeek();
     }
     if (e.cancelable) e.preventDefault(); // orizzontale: la pagina resta ferma
     dx = ddx;
     if (!peek) openPeek(); // i vicini sono arrivati a gesto iniziato
     if (peek) return place(dx, 0);
-    view.style.transition = "none"; view.style.transform = `translate3d(${dx * 0.9}px,0,0)`; view.style.opacity = String(1 - Math.min(Math.abs(dx) / W, 0.6) * 0.6);
+    el.style.transition = "none"; el.style.transform = `translate3d(${dx * 0.9}px,0,0)`; el.style.opacity = String(1 - Math.min(Math.abs(dx) / W, 0.6) * 0.6);
   }, { passive: false });
   window.addEventListener("touchend", (e) => {
     if (id === null || !pt(e)) return;
@@ -1141,7 +1150,7 @@ loadAll();
   });
   window.addEventListener("touchcancel", (e) => { if (id !== null && pt(e)) abort(false); });
   document.addEventListener("visibilitychange", () => { if (document.hidden) abort(true); });
-  window.addEventListener("resize", () => { if (phase === "drag" && Math.abs(view.getBoundingClientRect().width - W) > 1) abort(true); }); // rotazione: la larghezza misurata non vale piu'
+  window.addEventListener("resize", () => { if (phase === "drag" && Math.abs(el.getBoundingClientRect().width - W) > 1) abort(true); }); // rotazione: la larghezza misurata non vale piu'
   window.swipePrefetch = (force) => { if (state.tab === "week" && state.week && phase === "idle") prefetch(force); }; // a ogni disegno della settimana
   window.swipeState = () => ({ phase, peek: !!peek, id }); // per le prove
 })();
