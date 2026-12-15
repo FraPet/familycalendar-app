@@ -24,9 +24,9 @@ const iso = (d) => d.toLocaleDateString("sv-SE");
 /** Settimana intera in griglia (anche su telefono): parte sempre dal lunedi', non da oggi. */
 const weekAligned = () => state.view === "grid" && gridSpan() === 7;
 const mondayBack = () => (new Date().getDay() + 6) % 7;
-const fetchWeek = () => {
-  if (!usesDays()) return api(`/api/week?offset=${state.offset}`);
-  const from = new Date(); from.setDate(from.getDate() + state.dayOff - (weekAligned() ? mondayBack() : 0));
+const fetchWeek = (d = 0) => { // d: periodi di distanza da quello mostrato (-1 precedente, 1 successivo)
+  if (!usesDays()) return api(`/api/week?offset=${state.offset + d}`);
+  const from = new Date(); from.setDate(from.getDate() + state.dayOff + d * daysShown() - (weekAligned() ? mondayBack() : 0));
   return api(`/api/days?from=${iso(from)}&n=${daysShown()}`);
 };
 const atStart = () => (usesDays() ? state.dayOff === 0 : state.offset === 0);
@@ -740,6 +740,7 @@ async function loadAll(onFirst) {
     if (stale()) return;
     state.week = week; state.alerts = alerts;
     render();
+    if (window.swipePrefetch) window.swipePrefetch();
     if (onFirst) { const f = onFirst; onFirst = null; f(); } // primo disegno pronto: lo scorrimento non aspetta il resto
     // Novita' e proposte non devono cancellare la settimana gia' mostrata se falliscono.
     const [news, props] = await Promise.all([state.offset === 0 && state.dayOff === 0 ? api("/api/news").catch((e) => { console.warn("Novità:", e.message); return state.news; }) : state.news,
@@ -985,43 +986,169 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 loadAll();
 
 
-/* ---------- Scorrimento tra i periodi (3 giorni / settimana): verso sinistra = successivo, verso destra = precedente ---------- */
+/* ---------- Scorrimento tra i periodi (3 giorni / settimana): verso sinistra = successivo, verso destra = precedente ----------
+   Come Google Calendar: trascinando si vedono accanto il periodo precedente e il successivo.
+   Il contenuto vero di #view non cambia mai posto nel DOM: si sposta solo con un transform. I periodi vicini sono
+   anteprime statiche (HTML) in un livello a parte, fratello di #view, che si toglie a fine gesto.
+   Fasi: idle (fermo) · down (dito giu', asse non deciso) · drag (trascinamento orizzontale) · anim (animazione/caricamento).
+   Ogni uscita da drag/anim passa da clean(): nessun transform, classe o anteprima resta in giro, anche con errori. */
 (function swipeNav() {
-  const view = $("view");
-  let x0 = null, y0 = 0, dx = 0, t0 = 0, lock = null, busy = false, id = null;
+  const view = $("view"), main = view.parentElement;
+  const ANIM = 200, BACK = 160; // ms: passaggio al periodo accanto, ritorno al posto
+  let phase = "idle", id = null, x0 = 0, y0 = 0, dx = 0, t0 = 0, W = 1, peek = null, nb = null;
+  const touches = new Set(); // dita appoggiate: con due dita (zoom) niente scorrimento
   const free = (e) => !e.target.closest("table, input, textarea, select, dialog, .swipe, .no-swipe, details[open] .fan");
-  view.addEventListener("pointerdown", (e) => {
-    if (e.pointerType !== "touch" || state.tab !== "week" || busy || !free(e)) return;
-    x0 = e.clientX; y0 = e.clientY; dx = 0; t0 = Date.now(); lock = null; id = e.pointerId;
-  });
-  view.addEventListener("pointermove", (e) => {
-    if (x0 === null || e.pointerId !== id) return;
-    const ddx = e.clientX - x0, ddy = e.clientY - y0;
-    if (!lock && Math.hypot(ddx, ddy) > 10) lock = Math.abs(ddx) > Math.abs(ddy) * 1.5 ? "x" : "y";
-    if (lock !== "x") return;
-    dx = ddx; view.style.transition = "none"; view.style.transform = `translateX(${dx * 0.9}px)`; view.style.opacity = String(1 - Math.min(Math.abs(dx) / view.offsetWidth, 0.6) * 0.6);
-  });
-  const end = async () => {
-    if (x0 === null) return;
-    const go = lock === "x" && (Math.abs(dx) > view.offsetWidth * 0.25 || Math.abs(dx) / Math.max(Date.now() - t0, 1) > 0.5);
-    x0 = null;
-    if (!go) { view.style.transition = "transform .18s ease, opacity .18s ease"; view.style.transform = ""; view.style.opacity = ""; return; }
-    busy = true;
-    const next = dx < 0; // sinistra = successivo
-    view.style.transition = "transform .16s ease, opacity .16s ease"; view.style.transform = `translateX(${next ? "-" : ""}100%)`; view.style.opacity = "0";
-    await new Promise((r) => setTimeout(r, 120));
-    if (usesDays()) state.dayOff += daysShown() * (next ? 1 : -1); else state.offset += next ? 1 : -1;
-    state.week = null;
-    const slideIn = () => {
-      if (!busy) return;
-      view.style.transition = "none"; view.style.transform = `translateX(${next ? "" : "-"}100%)`; view.style.opacity = "0";
-      void view.offsetWidth;
-      view.style.transition = "transform .18s ease, opacity .18s ease"; view.style.transform = ""; view.style.opacity = "";
-      busy = false;
-    };
-    try { await loadAll(slideIn); } finally { slideIn(); }
+  const key = () => [state.view, state.offset, state.dayOff, gridSpan(), isMobile()].join("|");
+  const shift = (d) => { if (usesDays()) state.dayOff += d * daysShown(); else state.offset += d; };
+  const ready = () => !!(nb && nb.k === key() && nb.prev && nb.next && state.week && state.tab === "week");
+
+  /** HTML del periodo a distanza d (-1/+1), senza toccare la pagina; lo stato usato dal disegno torna sempre com'era. */
+  const htmlFor = (week, d) => {
+    const keep = { week: state.week, alerts: state.alerts, offset: state.offset, dayOff: state.dayOff, laid: state.laid, covOcc: state.covOcc, covIn: state.covIn, evReg: state.evReg };
+    const n = state.evReg ? state.evReg.length : 0;
+    try { shift(d); state.week = week; state.alerts = []; return weekHtml().replace(/\sid="[^"]*"/g, ""); } // niente id doppi (es. #now)
+    finally { Object.assign(state, keep); if (state.evReg) state.evReg.length = n; }
   };
-  view.addEventListener("pointerup", end); view.addEventListener("pointercancel", () => { x0 = null; view.style.transform = ""; view.style.opacity = ""; });
+  /** Scarica i periodi accanto; con force si rinfrescano, ma quelli gia' pronti restano usabili nel frattempo. */
+  const prefetch = (force) => {
+    const k = key();
+    if (!force && nb && nb.k === k) return;
+    const old = nb && nb.k === k ? nb : null, mine = (nb = { k, prev: old && old.prev, next: old && old.next });
+    [[-1, "prev"], [1, "next"]].forEach(([d, name]) => {
+      try { Promise.resolve(fetchWeek(d)).then((w) => { if (nb === mine && w && w.days) mine[name] = w; }).catch(() => {}); } catch (e) { /* resta il passaggio semplice */ }
+    });
+  };
+  /** Livello con le due anteprime, alla stessa altezza e larghezza di #view. False se i vicini non ci sono o qualcosa fallisce. */
+  const openPeek = () => {
+    if (peek) return true;
+    if (!ready()) return false;
+    try {
+      const prev = htmlFor(nb.prev, -1), next = htmlFor(nb.next, 1);
+      const vr = view.getBoundingClientRect(), mr = main.getBoundingClientRect();
+      W = vr.width || W;
+      const p = document.createElement("div");
+      p.className = "sw-peek"; p.inert = true; p.setAttribute("aria-hidden", "true");
+      p.style.left = vr.left - mr.left + "px"; p.style.top = vr.top - mr.top + "px"; p.style.width = W + "px"; p.style.height = vr.height + "px";
+      p.innerHTML = `<div class="sw-pp" style="left:${-W}px">${prev}</div><div class="sw-pp" style="left:${W}px">${next}</div>`;
+      main.appendChild(p); peek = p;
+      return true;
+    } catch (e) { console.warn("Scorrimento, anteprima:", e); if (peek) peek.remove(); peek = null; return false; }
+  };
+  const place = (px, ms) => {
+    const tr = ms ? `transform ${ms}ms ease-out` : "none", tf = `translate3d(${px}px,0,0)`;
+    view.style.transition = tr; view.style.transform = tf; view.style.opacity = "";
+    if (peek) { peek.style.transition = tr; peek.style.transform = tf; }
+  };
+  /** Fine di una transizione di #view, o al piu' tardi ms+80 (transitionend puo' non arrivare). */
+  const settle = (ms) => new Promise((res) => {
+    let t = null;
+    const fin = () => { view.removeEventListener("transitionend", onEnd); clearTimeout(t); res(); };
+    const onEnd = (e) => { if (e.target === view && e.propertyName === "transform") fin(); };
+    view.addEventListener("transitionend", onEnd); t = setTimeout(fin, ms + 80);
+  });
+  /** Stato pulito, sempre: niente anteprime, transform, classi o cattura del dito. Si puo' chiamare piu' volte. */
+  const clean = () => {
+    if (peek) peek.remove();
+    peek = null;
+    main.querySelectorAll(".sw-peek").forEach((n) => n.remove());
+    view.style.transition = view.style.transform = view.style.opacity = view.style.willChange = "";
+    main.classList.remove("sw-on");
+    if (id !== null) try { if (view.hasPointerCapture(id)) view.releasePointerCapture(id); } catch (e) { /* gia' rilasciato */ }
+    id = null; dx = 0; phase = "idle";
+  };
+  /** Torna al posto (dito alzato sotto soglia, gesto annullato). */
+  const back = async () => {
+    phase = "anim";
+    try {
+      if (peek) place(0, BACK);
+      else { view.style.transition = `transform ${BACK}ms ease, opacity ${BACK}ms ease`; view.style.transform = "translate3d(0,0,0)"; view.style.opacity = ""; }
+      await settle(BACK);
+    } finally { clean(); }
+  };
+  /** Con le anteprime: il periodo accanto scorre al centro, poi si disegna quello vero nello stesso istante in cui si tolgono. */
+  const commitPeek = async (d) => {
+    const w = d > 0 ? nb.next : nb.prev;
+    place(-d * W, ANIM);
+    await settle(ANIM);
+    shift(d); state.week = w; state.alerts = [];
+    try { render(); } catch (e) { console.warn("Scorrimento, disegno:", e); state.week = null; } finally { clean(); }
+    prefetch();
+    loadAll(); // avvisi, proposte, turni: arrivano dopo, senza vuoti
+  };
+  /** Senza anteprime (vicini non ancora scaricati): esce, carica, rientra dall'altro lato appena c'e' il primo disegno. */
+  const commitSlide = async (d) => {
+    main.classList.add("sw-on");
+    view.style.transition = "transform 120ms ease, opacity 120ms ease"; view.style.transform = `translate3d(${-d * 100}%,0,0)`; view.style.opacity = "0";
+    await settle(120);
+    shift(d); state.week = null;
+    await new Promise((res) => {
+      const t = setTimeout(res, 4000); // rete lenta: si rientra comunque (con lo scheletro)
+      const done = () => { clearTimeout(t); res(); };
+      try { Promise.resolve(loadAll(done)).then(done, done); } catch (e) { done(); }
+    });
+    view.style.transition = "none"; view.style.transform = `translate3d(${d * 100}%,0,0)`; view.style.opacity = "0";
+    void view.offsetWidth;
+    view.style.transition = "transform 180ms ease, opacity 180ms ease"; view.style.transform = "translate3d(0,0,0)"; view.style.opacity = "";
+    await settle(180);
+  };
+  /** Gesto interrotto (pointercancel, secondo dito, cambio scheda, rotazione...). */
+  const abort = (instant) => {
+    if (phase === "down" || (instant && phase === "drag")) return clean();
+    if (phase === "drag") back().catch(() => clean());
+  };
+
+  view.addEventListener("pointerdown", (e) => {
+    if (phase !== "idle" || touches.size > 1 || e.pointerType !== "touch" || state.tab !== "week" || !free(e)) return;
+    clean(); // per sicurezza: si parte sempre da pulito
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = 0; t0 = Date.now(); phase = "down";
+    prefetch();
+  });
+  window.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") { if (e.isPrimary) touches.clear(); touches.add(e.pointerId); } // primo dito: si riparte da zero
+    if (id !== null && e.pointerId !== id) abort(false); // un secondo dito: il gesto si annulla
+  }, true);
+  window.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== id || (phase !== "down" && phase !== "drag")) return;
+    const ddx = e.clientX - x0, ddy = e.clientY - y0;
+    if (phase === "down") {
+      if (Math.hypot(ddx, ddy) <= 10) return;
+      if (Math.abs(ddx) <= Math.abs(ddy) * 1.5 || state.tab !== "week") return clean(); // verticale: scorre la pagina
+      phase = "drag";
+      try { view.setPointerCapture(id); } catch (err) { /* gli eventi arrivano comunque a window */ }
+      main.classList.add("sw-on");
+      view.style.willChange = "transform";
+      W = view.getBoundingClientRect().width || 1;
+      openPeek();
+    }
+    dx = ddx;
+    if (!peek) openPeek(); // i vicini sono arrivati a gesto iniziato
+    if (peek) return place(dx, 0);
+    view.style.transition = "none"; view.style.transform = `translate3d(${dx * 0.9}px,0,0)`; view.style.opacity = String(1 - Math.min(Math.abs(dx) / W, 0.6) * 0.6);
+  }, true);
+  window.addEventListener("pointerup", (e) => {
+    if (e.pointerType === "touch") touches.delete(e.pointerId);
+    if (e.pointerId !== id) return;
+    if (phase === "down") return clean(); // tocco semplice: ci pensa il click
+    if (phase !== "drag") return;
+    const fast = Math.abs(dx) > 30 && Math.abs(dx) / Math.max(Date.now() - t0, 1) > 0.5;
+    if (!(Math.abs(dx) > W * 0.25 || fast)) { back().catch(() => clean()); return; }
+    const d = dx < 0 ? 1 : -1; // sinistra = successivo
+    phase = "anim";
+    (async () => {
+      try { if (peek && ready()) await commitPeek(d); else await commitSlide(d); }
+      catch (err) { console.warn("Scorrimento:", err); }
+      finally { clean(); }
+    })();
+  }, true);
+  window.addEventListener("pointercancel", (e) => {
+    if (e.pointerType === "touch") touches.delete(e.pointerId);
+    if (e.pointerId === id) abort(false);
+  }, true);
+  view.addEventListener("lostpointercapture", (e) => { if (e.pointerId === id && phase === "drag") abort(false); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { touches.clear(); abort(true); } });
+  window.addEventListener("resize", () => { if (phase === "drag" && Math.abs(view.getBoundingClientRect().width - W) > 1) abort(true); }); // rotazione: la larghezza misurata non vale piu'
+  window.swipePrefetch = (force) => { if (state.tab === "week" && state.week && phase === "idle") prefetch(force); }; // a ogni disegno della settimana
+  window.swipeState = () => ({ phase, peek: !!peek, id }); // per le prove
 })();
 
 

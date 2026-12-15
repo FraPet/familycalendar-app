@@ -544,7 +544,7 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
 }
 
 /* ---------- Nuova disposizione: intervallo in alto, schede in basso su telefono, scorrimento tra i periodi ---------- */
-#view { touch-action: pan-y pinch-zoom; }
+#view, #view .calwrap { touch-action: pan-y pinch-zoom; } /* .calwrap scorre da sola: senza la regola il browser si prende lo swipe e lo annulla */
 /* durante il gesto: main taglia di lato (clip non crea uno scorrimento, la pagina non si allarga ne' si scentra) */
 main.sw-on { position: relative; overflow-x: hidden; overflow-x: clip; }
 .sw-peek { position: absolute; pointer-events: none; will-change: transform; }
