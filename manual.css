@@ -1,0 +1,109 @@
+/* Manuale animato (manual.js): finte schermate dell'app in miniatura. Angoli vivi, nessuna ombra, bordi di 1px. */
+#manual { width: min(520px, calc(100vw - 16px)); }
+.mn { padding: 14px 18px 18px; display: grid; gap: 10px; }
+.mn-top { display: flex; justify-content: space-between; align-items: center; font: 600 12px var(--font); color: var(--dim); }
+.mn-x { border: 1px solid var(--line); background: var(--panel); color: var(--ink); width: 32px; height: 32px; cursor: pointer; }
+.mn h2 { margin: 0; }
+.mn p { margin: 0; font-size: 15px; line-height: 1.4; min-height: 3.6em; }
+.mn-stage { position: relative; height: 190px; border: 1px solid var(--ink); background: var(--panel); overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 10px; }
+.mn .o-f { --o: var(--f); } .mn .o-a { --o: var(--a); } .mn .o-casa { --o: var(--casa); } .mn .o-k { --o: var(--kid, #2e7d32); }
+.mn-dots { display: flex; gap: 6px; justify-content: center; }
+.mn-dots button { width: 10px; height: 10px; padding: 0; border: 1px solid var(--ink); background: transparent; cursor: pointer; }
+.mn-dots button[aria-current="true"] { background: var(--ink); }
+.mn .actions { display: flex; justify-content: space-between; }
+.mn .actions .btn { min-width: 64px; font-size: 18px; }
+
+/* elementi comuni della scena */
+.mn-ev { position: absolute; left: 6%; width: 88%; font: 700 11px/1.2 var(--font); padding: 3px 5px; color: var(--ink); background: color-mix(in srgb, var(--o) 22%, var(--panel)); border-left: 4px solid var(--o); overflow: hidden; white-space: nowrap; }
+.mn-ev.prop { position: relative; left: auto; width: auto; background: color-mix(in srgb, var(--o) 10%, var(--panel)); border: 2px dashed var(--o); }
+.mn-cnf { outline: 2px solid var(--red); outline-offset: -2px; animation: mn-blink 2.4s infinite; }
+.mn-l { display: block; height: 6px; background: var(--line); margin-top: 6px; width: 90%; } .mn-l.s { width: 60%; }
+.mn-tap { position: absolute; width: 22px; height: 22px; border: 2px solid var(--ink); border-radius: 50%; pointer-events: none; animation: mn-tap 3.2s infinite; }
+
+/* 1. settimana: il dito tocca l'evento, il pannello entra da destra */
+.mn-grid { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; height: 100%; border-top: 1px solid var(--line); }
+.mn-grid.one { grid-template-columns: 1fr; width: 60%; }
+.mn-col { position: relative; border-left: 1px solid var(--line); }
+.mn-grid .mn-tap { left: 50%; top: 40%; }
+.mn-hit { animation: mn-hit 3.2s infinite; }
+.mn-panel { position: absolute; top: 0; right: 0; bottom: 0; width: 42%; background: var(--bg); border-left: 2px solid var(--ink); padding: 8px; display: grid; align-content: start; gap: 2px; font-size: 11px; transform: translateX(105%); animation: mn-panel 3.2s infinite; }
+.mn-panel b { font: 800 14px var(--font); }
+@keyframes mn-tap { 0%, 20% { transform: scale(1.6); opacity: 0; } 30% { transform: scale(1); opacity: 1; } 40% { transform: scale(.7); opacity: 1; } 55%, 100% { opacity: 0; } }
+@keyframes mn-hit { 0%, 35% { outline: 0 solid transparent; } 40%, 90% { outline: 2px solid var(--ink); } 100% { outline: 0 solid transparent; } }
+@keyframes mn-panel { 0%, 40% { transform: translateX(105%); } 50%, 90% { transform: translateX(0); } 100% { transform: translateX(105%); } }
+@keyframes mn-blink { 0%, 100% { outline-color: var(--red); } 50% { outline-color: transparent; } }
+
+/* 2. viste: il selettore cambia, la striscia scorre */
+.mn-stage:has(.mn-seg) { flex-direction: column; }
+.mn-seg { display: flex; border: 1px solid var(--ink); }
+.mn-seg i { font: 700 13px var(--font); font-style: normal; width: 34px; text-align: center; padding: 4px 0; border-left: 1px solid var(--ink); }
+.mn-seg i:first-child { border-left: 0; }
+.mn-seg i.on { background: var(--ink); color: var(--bg); }
+.mn-swipe { width: 80%; height: 90px; overflow: hidden; border: 1px solid var(--line); }
+.mn-strip { display: flex; width: 200%; height: 100%; animation: mn-swipe 4s infinite ease-in-out; }
+.mn-strip span { flex: 1; border-left: 1px solid var(--line); background: repeating-linear-gradient(var(--panel) 0 14px, var(--grid) 14px 15px); }
+.mn-strip span:nth-child(2) { background: linear-gradient(transparent 30%, color-mix(in srgb, var(--f) 30%, transparent) 30% 55%, transparent 55%); }
+.mn-strip span:nth-child(5) { background: linear-gradient(transparent 50%, color-mix(in srgb, var(--a) 30%, transparent) 50% 75%, transparent 75%); }
+@keyframes mn-swipe { 0%, 35% { transform: translateX(0); } 50%, 85% { transform: translateX(-50%); } 100% { transform: translateX(0); } }
+
+/* 3. proposte: tocco su «C», la proposta diventa piena e gialla */
+.mn-prop { position: relative; display: grid; gap: 10px; justify-items: center; width: 70%; }
+.mn-prop .prop { animation: mn-out 4s infinite; }
+.mn-btns { position: relative; display: flex; gap: 8px; }
+.mn-b { display: inline-flex; align-items: center; gap: 3px; border: 1px solid var(--ink); padding: 4px 8px; font: 700 12px var(--font); background: var(--panel); }
+.mn-hit2 { animation: mn-hit 4s infinite; }
+.mn-prop .mn-tap { right: 4px; top: 2px; animation-duration: 4s; }
+.mn-after { position: relative; left: auto; width: auto; opacity: 0; animation: mn-in 4s infinite; }
+@keyframes mn-out { 0%, 45% { opacity: 1; } 55%, 100% { opacity: .25; } }
+@keyframes mn-in { 0%, 50% { opacity: 0; transform: translateY(-6px); } 60%, 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* 5. turni: chip colorati, poi «Ci sono io» copre il rosso */
+.mn-turns { display: grid; gap: 6px; width: 80%; }
+.mn-t { font: 700 12px var(--font); padding: 5px 8px; border: 2px solid var(--ink); display: flex; align-items: center; gap: 6px; }
+.mn-t.ok { background: color-mix(in srgb, #1f9d3a 30%, var(--panel)); border-color: #1f9d3a; }
+.mn-t.tent { background: color-mix(in srgb, var(--casa) 30%, var(--panel)); border-style: dashed; border-color: #b38f00; }
+.mn-t.ko { background: color-mix(in srgb, var(--red) 15%, var(--panel)); border-color: var(--red); animation: mn-ko 4s infinite; }
+.mn-t.me { background: color-mix(in srgb, #1f9d3a 30%, var(--panel)); border: 3px double #1f9d3a; opacity: 0; margin-top: -36px; animation: mn-in 4s infinite; }
+@keyframes mn-ko { 0%, 50% { opacity: 1; } 60%, 95% { opacity: 0; } 100% { opacity: 1; } }
+
+/* 6. lavoro e scuola: fasce tinte, impegno del figlio che diventa rosso */
+.mn-band { position: absolute; left: 0; right: 0; top: 10%; height: 70%; background: color-mix(in srgb, var(--o) 15%, transparent); font: 700 10px var(--font); font-style: normal; padding: 2px 4px; border-top: 2px solid var(--o); }
+.mn-pop { opacity: 0; animation: mn-in 4s infinite; }
+
+/* 7. postazione: Google Calendar a sinistra, chip nell'app a destra */
+.mn-gcal { width: 52%; border: 1px solid var(--line); font-size: 11px; }
+.mn-gh { display: flex; justify-content: space-between; align-items: center; padding: 5px 7px; font-weight: 700; border-bottom: 1px solid var(--line); }
+.mn-gr { padding: 6px 7px; border-bottom: 1px solid var(--line); display: flex; gap: 6px; }
+.mn-pick span { display: inline-flex; align-items: center; gap: 3px; border: 1px solid var(--line); padding: 2px 6px; }
+.mn-pick span.on { border-color: var(--f); animation: mn-hit 3.2s infinite; }
+.mn-arrow { font: 800 20px var(--font); }
+.mn-day { border: 1px solid var(--ink); padding: 6px 8px; display: grid; gap: 4px; justify-items: center; font-size: 12px; }
+.mn-day i { display: inline-flex; align-items: center; gap: 2px; font: 700 11px var(--font); font-style: normal; padding: 1px 4px; border: 1px solid var(--o); background: color-mix(in srgb, var(--o) 15%, var(--panel)); opacity: 0; animation: mn-in 3.2s infinite; }
+
+/* 8. impegni dei figli: tocco su «+», compare il modulo */
+.mn-plus { position: relative; display: flex; gap: 14px; align-items: center; }
+.mn-pb { width: 34px; height: 34px; border: 1px solid var(--ink); display: grid; place-items: center; font: 700 20px var(--font); animation: mn-hit 3.2s infinite; }
+.mn-plus .mn-tap { left: 6px; top: 6px; }
+.mn-form { width: 160px; border: 1px solid var(--ink); border-top: 3px solid var(--ink); padding: 8px; font: 700 11px var(--font); opacity: 0; animation: mn-in 3.2s infinite; }
+.mn-form span:first-child { display: inline-block; padding: 1px 6px; border: 1px solid var(--kid, #2e7d32); }
+
+/* 9. InBox: la notifica scende, l'InBox si riempie */
+.mn-phone { width: 150px; height: 170px; border: 2px solid var(--ink); position: relative; overflow: hidden; }
+.mn-push { position: absolute; left: 6px; right: 6px; top: 6px; font: 600 10px/1.3 var(--font); border: 1px solid var(--ink); background: var(--bg); padding: 5px; transform: translateY(-120%); animation: mn-push 4s infinite; }
+.mn-inbox { position: absolute; left: 6px; right: 6px; bottom: 8px; display: grid; gap: 5px; }
+.mn-inbox span { height: 16px; border-left: 4px solid var(--f); background: var(--grid); }
+.mn-inbox span:nth-child(2) { border-color: var(--a); } .mn-inbox span:nth-child(3) { border-color: #1f9d3a; }
+@keyframes mn-push { 0%, 10% { transform: translateY(-120%); } 25%, 80% { transform: none; } 100% { transform: translateY(-120%); } }
+
+/* 10. feedback: la frase si scrive da sola */
+.mn-fb { display: flex; gap: 12px; align-items: center; }
+.mn-gear { width: 34px; height: 34px; border: 1px solid var(--ink); display: grid; place-items: center; animation: mn-hit 3.2s infinite; }
+.mn-gear svg { width: 20px; height: 20px; }
+.mn-note { width: 210px; height: 70px; border: 1px solid var(--ink); padding: 6px; font-size: 12px; }
+.mn-type { display: inline-block; overflow: hidden; white-space: nowrap; border-right: 2px solid var(--ink); width: 0; animation: mn-type 4s steps(24) infinite; }
+@keyframes mn-type { 0%, 10% { width: 0; } 70%, 100% { width: 100%; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .mn *, .mn *::before { animation: none !important; }
+  .mn-panel, .mn-push { transform: none; } .mn-after, .mn-pop, .mn-form, .mn-day i, .mn-t.me { opacity: 1; } .mn-type { width: auto; }
+}

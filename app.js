@@ -63,7 +63,7 @@ function lanes(day) {
     if (e.allDay) continue;
     const l = pct(e.s), r = pct(e.e);
     if (r <= 0 || l >= 100) continue;
-    byLane[KEY[e.owner]].push({ e, l: Math.max(l, 0), r: Math.min(r, 100) });
+    (byLane[KEY[e.owner]] || byLane.c).push({ e, l: Math.max(l, 0), r: Math.min(r, 100) });
   }
   // Ora di inizio e di fine sempre in vista; se la barra e' stretta resta solo l'inizio, se strettissima il dettaglio e' nel tooltip.
   const label = (e, w) => { const [s0, s1] = e.time.split("-"); return w >= 16 ? `${s0}–${s1} ${e.title}` : w >= 9 ? `${s0}–${s1}` : w >= 3 ? s0 : ""; }; // orari sempre HH:MM
@@ -128,6 +128,20 @@ function markConflicts(w) {
     const by = {};
     for (const e of timed) (by[e.owner] = by[e.owner] || []).push(e);
     for (const list of Object.values(by)) for (let x = 0; x < list.length; x++) for (let y = x + 1; y < list.length; y++) if (list[x].s < list[y].e && list[y].s < list[x].e) pair(list[x], list[y]);
+  }
+  // impegno di un figlio (es. visita medica) dentro il suo orario scolastico: conflitto con la scuola
+  if (kidKeys().length) for (const day of w.days) {
+    const bands = availOn(day.date).work.filter((b) => OWN[b.o] === "k" && !b.free);
+    if (!bands.length) continue;
+    for (const e of day.events) {
+      if (e.allDay || isProposal(e) || OWN[e.owner] !== "k") continue;
+      const d0 = new Date(e.s), m0 = d0.getHours() * 60 + d0.getMinutes(), m1 = m0 + Math.round((e.e - e.s) / 60000);
+      for (const b of bands.filter((x) => x.o === e.owner && m0 < x.e && x.s < m1)) {
+        e._conf = true;
+        (e._ov = e._ov || []).push([e.s + (Math.max(m0, b.s) - m0) * 60000, e.s + (Math.min(m1, b.e) - m0) * 60000]);
+        e._note = [e._note, `Scuola ${hm0(b.s)}–${hm0(b.e)}`].filter(Boolean).join(" · ");
+      }
+    }
   }
   out.ok = ok;
   return out;
@@ -196,7 +210,7 @@ function covListHtml(list) {
 
 /** Scala delle ore, ripetuta su ogni giorno: 7, 9, 12, 16, 22 (le ore critiche in grassetto). */
 const axisHtml = () => `<div class="axis" aria-hidden="true">${[7, 9, 12, 16, 22].map((h) => `<span style="left:${pct(h * 60)}%">${h}</span>`).join("")}</div>`;
-const legendHtml = () => `<div class="legend" aria-label="Colori">${[["f", "francesco"], ["a", "alice"], ["c", "casa"]].map(([k, o]) => `<span class="lg lg-${k}"><i class="sw ${k}"></i>${esc(NAME[o])}</span>`).join("")}<span class="lg lg-prop"><i class="sw prop"></i>Proposta</span><span class="lg lg-cnf"><i class="sw cnf"></i>Conflitto</span></div>`;
+const legendHtml = () => `<div class="legend" aria-label="Colori">${[["f", "francesco"], ["a", "alice"], ["c", "casa"]].map(([k, o]) => `<span class="lg lg-${k}"><i class="sw ${k}"></i>${esc(NAME[o])}</span>`).join("")}${kidKeys().map((o) => `<span class="lg lg-k"><i class="sw k"></i>${esc(NAME[o] || o)}</span>`).join("")}<span class="lg lg-prop"><i class="sw prop"></i>Proposta</span><span class="lg lg-cnf"><i class="sw cnf"></i>Conflitto</span></div>`;
 
 function dayCard(day, cov) {
   const d = new Date(day.date + "T12:00");
@@ -225,7 +239,9 @@ function weekHtml() {
   const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th></th><th></th><th></th>${state.canConfirm ? "<th></th>" : ""}</tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td class="cdel">${stack(c.casa)}${delCtl(c.casa.id)}</td><td>${CLASH_ICON}</td><td class="cdel">${stack(c.personal)}${delCtl(c.personal.id)}</td>${state.canConfirm ? `<td class="act">${rsvCtl(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
   const alerts = conflictCards + rsvList(confl.ok, day) + (atStart() ? state.alerts.map((a) => `<div class="card alert"><div class="et">Attenzione</div><b>${cap(a.weekday)} ${new Date(a.date + "T12:00").getDate()}</b>: siete entrambi impegnati alle ${a.hours.map((h) => String(h).padStart(2, "0") + ":00").join(" e alle ")}</div>`).join("") : "");
   const cov = coverageOf(w);
-  const toggle = `<div class="me">${viewSeg("vseg")}${cov ? covCtl() : ""}${workCtl()}${legendHtml()}</div>`;
+  // «+ impegno» per i figli senza calendario collegato (solo adulti, solo se in famiglia ci sono figli)
+  const kidNew = state.canConfirm && window.FAM && FAM.newChildEvent && kidKeys().length ? `<div class="seg covseg"><button type="button" id="kid-new" title="Nuovo impegno di un figlio" aria-label="Nuovo impegno di un figlio">${SVG('<path d="M12 5v14M5 12h14"/>', 18)}</button></div>` : "";
+  const toggle = `<div class="me">${viewSeg("vseg")}${cov ? covCtl() : ""}${workCtl()}${kidNew}${legendHtml()}</div>`;
   return alerts + toggle + (state.view === "grid" ? gridWeek(w, cov) : w.days.map((d) => dayCard(d, cov && cov[d.date])).join(""));
 }
 
@@ -251,6 +267,10 @@ function renderWeek() {
 /* ---------- Griglia oraria (come Google Calendar) ---------- */
 let H = 52; // altezza di un'ora in pixel (minore sul telefono)
 const OWN = { francesco: "f", alice: "a", casa: "c" };
+const PENCIL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg>';
+/** Figli (da supa.js): nome e colore «k» nella vista, cosi' i loro impegni compaiono come quelli degli adulti. */
+const kidKeys = () => (window.SUPA && SUPA.kids ? SUPA.kids.map((k) => k.key).filter((k) => k && !["francesco", "alice", "casa"].includes(k)) : []);
+function registerKids() { if (window.SUPA && SUPA.kids) for (const k of SUPA.kids) if (k.key && !OWN[k.key]) { OWN[k.key] = "k"; NAME[k.key] = k.name; } }
 const isProposal = (e) => String(e.title || "").trim().endsWith("?"); // regola di progetto: titolo con "?" = proposta (tratteggiata)
 
 function layoutDay(events) {
@@ -288,7 +308,8 @@ function availOn(date) {
   if (!A) return out;
   const wd = new Date(date + "T12:00").getDay() || 7, mn = (t) => { const [h, m] = String(t).slice(0, 5).split(":").map(Number); return h * 60 + m; };
   const inv = {}; for (const [mid, o] of Object.entries(A.key || {})) inv[o] = mid;
-  for (const o of ["francesco", "alice"]) {
+  registerKids();
+  for (const o of ["francesco", "alice", ...kidKeys()]) {
     if (!OWN[o] || state.hideOwner.has(o)) continue;
     const ov = (A.over || []).find((z) => z.member_id === inv[o] && z.on_date === date), mid = inv[o];
     if (ov) { if (ov.starts) out.work.push({ o, mid, date, s: mn(ov.starts), e: mn(ov.ends), note: ov.note || "orario del giorno", ex: true }); else out.work.push({ o, mid, date, s: 0, e: 0, note: ov.note || "libero", ex: true, free: true }); continue; }
@@ -316,14 +337,15 @@ function gridWeek(w, cov) {
   const grp = new Map(), addG = (key, i, item) => { if (!grp.has(key)) grp.set(key, { item, days: [] }); grp.get(key).days.push(i); };
   w.days.forEach((day, i) => {
     for (const x of availOn(day.date).away.filter((z) => z.all)) addG("aw|" + x.o + "|" + x.note, i, { cls: `away o-${OWN[x.o]}`, title: `${NAME[x.o]} fuori${x.note ? ": " + x.note : ""}`, html: `${SUITCASE}<b>${esc(x.note || "Fuori")}</b>` });
-    for (const e of day.events.filter((z) => z.allDay)) addG("ev|" + (e.id || e.k || e.owner + e.title), i, { cls: `o-${OWN[e.owner]}`, title: e.title, html: esc(e.title) });
+    // la barra si apre come un evento normale (dettaglio: proposte da confermare, descrizione, luogo); stessa chiave per le copie
+    for (const e of day.events.filter((z) => z.allDay)) { const key = "ev|" + (e.k || e.id || e.owner + e.title); if (!grp.has(key)) addG(key, i, { reg: regEv(e, day.date), cls: `o-${OWN[e.owner] || "c"}${isProposal(e) ? " prop" : ""}${mark(e)}`, title: e.title, html: (e.confirmed ? CHECK_S : "") + esc(e.title) }); else addG(key, i); }
   });
   const runs = [];
   for (const g of grp.values()) { let s = g.days[0], p = s; for (const d of [...g.days.slice(1), null]) { if (d !== null && d === p + 1) { p = d; continue; } runs.push({ s, len: p - s + 1, item: g.item }); s = d; p = d; } }
   runs.sort((x, y) => x.s - y.s || y.len - x.len);
   const lanes = []; for (const r of runs) { let l = lanes.findIndex((end) => end < r.s); if (l < 0) l = lanes.length; lanes[l] = r.s + r.len - 1; r.lane = l; }
   const R = Math.max(lanes.length, 1);
-  const alls = `<div class="gallrow" style="--n:${n}">${w.days.map((d, k) => `<i class="gc" style="grid-column:${k + 1};grid-row:1 / span ${R}"></i>`).join("")}${runs.map((r) => `<span class="${r.item.cls}${r.len > 1 ? " multi" : ""}" style="grid-column:${r.s + 1} / span ${r.len};grid-row:${r.lane + 1}" title="${esc(r.item.title)}">${r.item.html}</span>`).join("")}</div>`;
+  const alls = `<div class="gallrow" style="--n:${n}">${w.days.map((d, k) => `<i class="gc" style="grid-column:${k + 1};grid-row:1 / span ${R}"></i>`).join("")}${runs.map((r) => `<span class="${r.item.cls}${r.len > 1 ? " multi" : ""}"${r.item.reg !== undefined ? ` data-reg="${r.item.reg}" role="button" tabindex="0"` : ""} style="grid-column:${r.s + 1} / span ${r.len};grid-row:${r.lane + 1}" title="${esc(r.item.title)}">${r.item.html}</span>`).join("")}</div>`;
   // Copertura in alto: una riga sotto «24h». Sull'ora: i turni stanno nella colonna, qui restano solo quelli fuori dalle 7-22.
   const top = (day) => ((cov && cov[day.date]) || []).filter((o) => covMode() === "top" || !covInRange(o));
   // una riga per figlio: il nome compare una volta sola nella colonna a sinistra, poi i suoi turni giorno per giorno
@@ -362,7 +384,7 @@ function gridWeek(w, cov) {
     }).join("") : "";
     // ombreggiatura: al lavoro = tinta leggera nel colore della persona, fuori = tinta piu' marcata (si nasconde dal pulsante in alto)
     const av = showWork() ? availOn(day.date) : { work: [], away: [] };
-    const band = (b, k) => { const s0 = Math.max(b.s, R0), e0 = Math.min(b.e, R1); if (b.free) return `<i class="wk free o-${OWN[b.o]}" style="top:0;height:22px"><b data-wo="${b.mid}|${b.date}" title="${esc(NAME[b.o] + ' libero' + (b.note && b.note !== 'libero' ? ' · ' + b.note : ''))}">Libero ${esc(NAME[b.o])}</b></i>`; return e0 <= s0 ? "" : `<i class="${k} o-${OWN[b.o]}" style="top:${((s0 - R0) / 60) * H}px;height:${((e0 - s0) / 60) * H}px" title="${esc(NAME[b.o] + (k === "wk" ? " al lavoro " : " fuori ") + hm0(b.s) + "–" + hm0(b.e) + (b.note ? " · " + b.note : ""))}"><b${b.mid ? ` data-wo="${b.mid}|${b.date}"` : ""}>${esc((k === "wk" ? "Lavoro " : "Fuori ") + NAME[b.o])}</b></i>`; };
+    const band = (b, k) => { const s0 = Math.max(b.s, R0), e0 = Math.min(b.e, R1); if (b.free) return `<i class="wk free o-${OWN[b.o]}" style="top:0;height:22px"><b data-wo="${b.mid}|${b.date}" title="${esc(NAME[b.o] + ' libero' + (b.note && b.note !== 'libero' ? ' · ' + b.note : ''))}">Libero ${esc(NAME[b.o])}</b></i>`; const kid = OWN[b.o] === "k"; return e0 <= s0 ? "" : `<i class="${k} o-${OWN[b.o]}" style="top:${((s0 - R0) / 60) * H}px;height:${((e0 - s0) / 60) * H}px" title="${esc(NAME[b.o] + (k === "wk" ? (kid ? " a scuola " : " al lavoro ") : " fuori ") + hm0(b.s) + "–" + hm0(b.e) + (b.note ? " · " + b.note : ""))}"><b${b.mid ? ` data-wo="${b.mid}|${b.date}"` : ""}>${esc((k === "wk" ? (kid ? "Scuola " : "Lavoro ") : "Fuori ") + NAME[b.o])}</b></i>`; };
     const bands = av.work.map((b) => band(b, "wk")).join("") + av.away.map((b) => band(b, "aw")).join("");
     return `<div class="gcol${day.today ? " today" : ""}" style="height:${(22 - 7) * H}px">${bands}${evs}${pins}${now}</div>`;
   }).join("");
@@ -381,9 +403,30 @@ function scrollToNow() {
   if (n && !state.scrolled) { state.scrolled = true; n.scrollIntoView({ block: "center" }); }
 }
 
+/* Campi in piu' dell'evento di Google (0026): luogo con mappa, videochiamata, partecipanti, descrizione, apri in Google.
+   La descrizione di Google puo' contenere HTML: si tiene solo il testo (a capo compresi) e i link diventano cliccabili. */
+const IC_VIDEO = SVG('<path d="M3 7h12v10H3zM15 10l6-3v10l-6-3"/>', 16);
+const IC_EXT = SVG('<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>', 16);
+const IC_PPL = SVG('<circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 6"/>', 16);
+const plainText = (h) => { const d = new DOMParser().parseFromString("<body>" + String(h).replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li)>/gi, "\n"), "text/html").body; return (d.textContent || "").replace(/\n{3,}/g, "\n\n").trim(); };
+const linkify = (t) => esc(t).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u.length > 48 ? u.slice(0, 45) + "…" : u}</a>`);
+const safeUrl = (u) => (/^https:\/\//i.test(u || "") ? esc(u) : "");
+function evExtras(e) {
+  const out = [];
+  if (e.location) out.push(`<a class="evx" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.location)}" target="_blank" rel="noopener noreferrer">${IC_PIN}<span>${esc(e.location)}</span></a>`);
+  if (safeUrl(e.meet)) out.push(`<a class="evx" href="${safeUrl(e.meet)}" target="_blank" rel="noopener noreferrer">${IC_VIDEO}<span>Videochiamata</span></a>`);
+  const att = (e.attendees || []).filter((a) => a && (a.name || a.email));
+  if (att.length) out.push(`<div class="evx ppl">${IC_PPL}<span class="chips">${att.slice(0, 12).map((a) => `<span class="fm-tag at-${esc(a.status || "")}" title="${esc(a.email || "")}">${esc(a.name || String(a.email).split("@")[0])}</span>`).join("")}${att.length > 12 ? `<span class="fm-tag">+${att.length - 12}</span>` : ""}</span></div>`);
+  const d = e.description ? plainText(e.description) : "";
+  if (d) out.push(`<div class="evdesc">${linkify(d)}</div>`);
+  if (safeUrl(e.link)) out.push(`<a class="evx dim" href="${safeUrl(e.link)}" target="_blank" rel="noopener noreferrer">${IC_EXT}<span>Google Calendar</span></a>`);
+  return out.length ? `<div class="evxs">${out.join("")}</div>` : "";
+}
+
 function showEvent(e, date) {
   state.evKey = null;
-  $("ev-body").innerHTML = `<div class="et">${esc(NAME[e.owner] || "")} · ${dayLabel(date)}</div><h2>${esc(e.title)}</h2><p class="meta">${esc(e.time)}${e.location ? " · " + esc(e.location) : ""}</p>`
+  $("ev-body").innerHTML = `<div class="et">${esc(NAME[e.owner] || "")} · ${dayLabel(date)}</div><h2>${esc(e.title)}</h2><p class="meta">${esc(e.time)}</p>` + evExtras(e)
+    + (e.app && e.id && state.canConfirm && window.FAM && FAM.editChildEvent ? `<div class="cfm-row"><button type="button" class="btn" data-kidedit="${esc(e.id)}">${PENCIL}<span>Modifica</span></button></div>` : "")
     + (e._note ? `<p class="rnote-show">${CHECK_S}${esc(e._note)}</p>` : "")
     + (e.confirmed ? confirmedCtl(e.confirmed.eventId, e.owner, delCtl(e.id)) : isProposal(e) ? confirmCtl(e.id, delCtl(e.id)) : (state.canConfirm || state.hidden) && e.id ? `<div class="cfm-row">${delCtl(e.id)}</div>` : "");
   openEv();
@@ -785,6 +828,8 @@ document.addEventListener("click", async (ev) => {
   if (rg && !ev.target.closest("button, a, input, select, textarea, summary") && state.evReg && state.evReg[+rg.dataset.reg]) { const [e0, d0] = state.evReg[+rg.dataset.reg]; return showEvent(e0, d0); }
   const t = ev.target.closest("button");
   if (!t) return;
+  if (t.dataset.kidedit) return FAM.editChildEvent(t.dataset.kidedit);
+  if (t.id === "kid-new") return window.FAM && FAM.newChildEvent && FAM.newChildEvent(state.week && state.week.days ? (state.week.days.find((d) => d.today) || state.week.days[0]).date : new Date().toLocaleDateString("sv-SE"));
   if (t.id === "retry") return loadAll();
   if (t.id === "login-go") return window.SUPA && SUPA.login();
   if (t.id === "prev" || t.id === "next") {
@@ -1209,7 +1254,8 @@ function renderRail(w) {
     cells += `<button class="mc${di === todayIso ? " t" : ""}${di >= a && di <= z ? " in" : ""}${out ? " out" : ""}" data-go="${di}" aria-label="${di}">${d.getDate()}</button>`;
   }
   const mname = cap(m.toLocaleDateString("it-IT", { month: "long", year: "numeric" }));
-  const people = [["francesco", "f"], ["alice", "a"], ["casa", "c"]].map(([o, k]) => `<button class="pf" data-pf="${o}" aria-pressed="${!state.hideOwner.has(o)}"><i class="sw ${k}">${state.hideOwner.has(o) ? "" : CHECK_S}</i><span>${esc(NAME[o])}</span></button>`).join("");
+  registerKids();
+  const people = [["francesco", "f"], ["alice", "a"], ["casa", "c"], ...kidKeys().map((o) => [o, "k"])].map(([o, k]) => `<button class="pf" data-pf="${o}" aria-pressed="${!state.hideOwner.has(o)}"><i class="sw ${k}">${state.hideOwner.has(o) ? "" : CHECK_S}</i><span>${esc(NAME[o])}</span></button>`).join("");
   el.innerHTML = `<div class="mh"><b>${esc(mname)}</b><span><button data-mo="-1" aria-label="Mese precedente">‹</button><button data-mo="1" aria-label="Mese successivo">›</button></span></div>
     <div class="mg"><span>L</span><span>M</span><span>M</span><span>G</span><span>V</span><span>S</span><span>D</span>${cells}</div>
     <div class="rt">Persone</div>${people}`;
@@ -1263,6 +1309,8 @@ document.addEventListener("input", (ev) => {
 });
 
 /* Modifiche in Famiglia (turni, routine, persone...): la settimana si aggiorna da sola, senza ricaricare la pagina. */
+/* Impegni dei figli creati o modificati nell'app (setup.js): si rilegge la settimana. */
+document.addEventListener("events-changed", () => { if ($("ev").open) $("ev").close(); state.week = null; loadAll(); });
 document.addEventListener("fam-changed", async () => {
   try { state.cov = window.FAM && window.COVERAGE ? await FAM.coverageInput() : null; } catch { state.cov = null; }
   if (state.tab === "week" && state.week) render();
@@ -1272,6 +1320,9 @@ document.addEventListener("fam-changed", async () => {
 
 /* Collegamento diretto all'InBox (tocco sulla notifica): #inbox apre i prossimi giorni, #inbox/week la settimana. */
 function openFromHash() {
+  // notifica «Nuovo feedback» all'amministratore (0027): apre l'elenco dei feedback (menu.js, caricato dopo)
+  if (location.hash === "#feedback") { history.replaceState(null, "", location.pathname + location.search); setTimeout(() => window.openFeedback && openFeedback(), 0); return false; }
+  if (location.hash === "#manuale") { history.replaceState(null, "", location.pathname + location.search); setTimeout(() => window.openManual && openManual(), 0); return false; }
   const m = /^#inbox(?:\/(day|week))?$/.exec(location.hash);
   if (!m) return false;
   localStorage.setItem("inboxTab", m[1] || "day");

@@ -32,7 +32,10 @@
     if (el.dataset.tip) show(el); else hide();
   });
   document.addEventListener("mouseout", (e) => { if (cur && !cur.contains(e.relatedTarget)) hide(); });
-  document.addEventListener("focusin", (e) => { const el = e.target.closest && e.target.closest("[title], [data-tip]"); if (el) { take(el); if (el.dataset.tip) { hide(); cur = el; place(el); } } });
+  const kbd = (t) => { try { return t.matches(":focus-visible"); } catch { return true; } }; // il focus dato dal mouse non mostra il suggerimento
+  document.addEventListener("focusin", (e) => { const el = e.target.closest && e.target.closest("[title], [data-tip]"); if (el && kbd(e.target)) { take(el); if (el.dataset.tip) { hide(); cur = el; place(el); } } });
   document.addEventListener("focusout", hide);
+  // se l'elemento sparisce dopo un ridisegno il suggerimento non resta appeso
+  new MutationObserver(() => { if (cur && !cur.isConnected) hide(); }).observe(document.body, { childList: true, subtree: true });
   for (const ev of ["mousedown", "scroll", "keydown", "wheel"]) document.addEventListener(ev, hide, { capture: true, passive: true });
 })();

@@ -126,6 +126,8 @@ async function loadPeople() {
   const people = Object.fromEntries(data.map((m) => [m.id, OWNER[m.name] || m.name.toLowerCase()]));
   const self = data.find((m) => m.user_id && m.user_id === SUPA.session?.user.id);
   SUPA.self = self ? { id: self.id, key: people[self.id], role: self.role } : null;
+  // figli (bambini e ragazzi): hanno impegni propri (calendario dell'app o collegato) e l'orario scolastico
+  SUPA.kids = data.filter((m) => m.role !== "adult").map((m) => ({ id: m.id, key: people[m.id], name: m.name }));
   // Elenco vuoto = richiesta partita senza sessione valida (RLS): non lo tengo, altrimenti tutti gli eventi resterebbero "Casa".
   if (data.length) SUPA.people = people;
   return people;
@@ -215,9 +217,11 @@ async function fetchEvents(first, n) {
   const people = await loadPeople();
   const [y, m, d] = ymd(first), [y2, m2, d2] = ymd(addDays(first, n));
   const from = new Date(romeToMs(y, m, d)).toISOString(), to = new Date(romeToMs(y2, m2, d2)).toISOString();
-  const [{ data, error }, C, D, H] = await Promise.all([sb.from("events")
-    .select("id,ical_uid,title,location,starts_at,ends_at,all_day,calendars(owner_member_id)")
-    .eq("status", "confirmed").lt("starts_at", to).gt("ends_at", from).order("starts_at").limit(2000), loadConfirmations(), loadDismissals(), loadHides()]);
+  // campi in piu' di Google (0026: descrizione, link, videochiamata, partecipanti): senza la migrazione si rilegge senza
+  const q = (cols) => sb.from("events").select(cols).eq("status", "confirmed").lt("starts_at", to).gt("ends_at", from).order("starts_at").limit(2000);
+  const BASE = "id,ical_uid,title,location,starts_at,ends_at,all_day,calendars(owner_member_id,kind)";
+  let [{ data, error }, C, D, H] = await Promise.all([q(SUPA.noDetails ? BASE : BASE + ",description,html_link,conference_url,attendees"), loadConfirmations(), loadDismissals(), loadHides()]);
+  if (error && !SUPA.noDetails && /description|html_link|conference_url|attendees|column/i.test(error.message)) { SUPA.noDetails = true; ({ data, error } = await q(BASE)); }
   if (error) throw new Error(error.message);
   const seen = new Set(), out = [];
   for (const e of data) {
@@ -228,7 +232,8 @@ async function fetchEvents(first, n) {
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({ id: e.id, k: evKey(e), owner, ownerId: cf ? cf.ownerId : e.calendars?.owner_member_id || null, proposal: isQ(title), confirmed: cf ? { eventId: cf.eventId, by: cf.by } : null,
-      title, location: e.location || "", allDay: e.all_day, s: Date.parse(e.starts_at), e: Date.parse(e.ends_at), hidden: hiddenBy(H, e) });
+      app: e.calendars?.kind === "personal" && !cf, // creato nell'app (impegni dei figli): si modifica da qui
+      title, location: e.location || "", description: e.description || "", link: e.html_link || "", meet: e.conference_url || "", attendees: Array.isArray(e.attendees) ? e.attendees : [], allDay: e.all_day, s: Date.parse(e.starts_at), e: Date.parse(e.ends_at), hidden: hiddenBy(H, e) });
   }
   return out;
 }
@@ -522,5 +527,27 @@ SUPA.history = async () => {
     .in("kind", ["inbox_day", "inbox_week", "swap"]).lte("deliver_at", new Date().toISOString()).order("deliver_at", { ascending: false }).limit(60);
   if (error) throw new Error(error.message);
   return data || [];
+};
+/* ---- Feedback dei tester (tabella feedback, 0027): chi scrive vede i propri, l'amministratore li vede tutti ---- */
+const FB_MISSING = (m) => /feedback|is_app_admin|does not exist|schema cache/i.test(m || "");
+SUPA.sendFeedback = async (body, context) => {
+  await SUPA.ready;
+  if (!SUPA.self) await loadPeople().catch(() => null);
+  if (!SUPA.self) throw new Error("Account non collegato");
+  const { error } = await sb.from("feedback").insert({ member_id: SUPA.self.id, body, context: String(context || "").slice(0, 200) });
+  if (error) throw new Error(FB_MISSING(error.message) ? "0027 non ancora online" : error.message);
+};
+/** { admin, list } oppure null se la migrazione non c'e'. */
+SUPA.feedback = async () => {
+  await SUPA.ready;
+  if (!SUPA.session) return null;
+  const [adm, res] = await Promise.all([sb.rpc("is_app_admin"), sb.from("feedback").select("id,body,context,status,created_at,member_id,members(name)").order("created_at", { ascending: false }).limit(200)]);
+  if (res.error) { if (FB_MISSING(res.error.message)) return null; throw new Error(res.error.message); }
+  return { admin: !adm.error && adm.data === true, list: res.data || [] };
+};
+SUPA.setFeedbackStatus = async (id, status) => {
+  await SUPA.ready;
+  const { error } = await sb.from("feedback").update({ status }).eq("id", id);
+  if (error) throw new Error(error.message);
 };
 window.SUPA = SUPA;
