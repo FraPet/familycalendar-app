@@ -4,6 +4,8 @@ const INITIAL = { francesco: "F", alice: "A", casa: "C" };
 /** Persona = iniziale su fondo del suo colore (niente emoticon). */
 const who = (o) => (INITIAL[o] ? `<i class="who o-${{ francesco: "f", alice: "a", casa: "c" }[o]}" title="${esc(NAME[o])}">${esc(INITIAL[o])}</i>` : "");
 /** Variante con nome intero (visibile da desktop, solo iniziale su telefono). */
+/** Nome intero sul colore della persona (dove c'e' spazio: InBox, conflitti, archivio); le iniziali restano nei chip della griglia. */
+const whoFull = (o) => (INITIAL[o] ? `<i class="who full o-${{ francesco: "f", alice: "a", casa: "c" }[o]}">${esc(NAME[o])}</i>` : "");
 const whoName = (o) => (INITIAL[o] ? `<i class="who wn o-${{ francesco: "f", alice: "a", casa: "c" }[o]}"><b>${esc(INITIAL[o])}</b><span>${esc(NAME[o].slice(1))}</span></i>` : "");
 const NAME = { francesco: "Francesco", alice: "Alice", casa: "Comune" };
 const state = { hideOwner: new Set(JSON.parse(localStorage.getItem("hideOwner") || "[]")), railMo: 0, canConfirm: false, selfKey: "", view: localStorage.getItem("view") || "grid", tab: "week", offset: 0, dayOff: 0, theme: localStorage.getItem("theme") || "auto", open: new Set(), me: localStorage.getItem("me") || "", week: null, alerts: [], news: [], props: null, cal: [], dismissed: [], openGroups: new Set(), rsvOpen: false };
@@ -91,14 +93,16 @@ const UNDO = SVG('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>
 /** Elimina solo nell'app (niente Google): cestino; il primo tocco lo arma (rosso, "Elimina?"), il secondo elimina. Ripristino in fondo alle Proposte. */
 const TRASH = SVG('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>');
 const RESTORE = SVG('<path d="M4 4v6h6"/><path d="M5.5 15a7 7 0 1 0 1.6-7.3L4 10"/>');
-const delCtl = (id) => (state.canConfirm && id ? `<button class="cfm del" data-del="${id}" title="Elimina dall'app" aria-label="Elimina dall'app">${TRASH}</button>` : "");
+const EYE_OFF = SVG('<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4 4l16 16"/>');
+const hideCtl = (id) => (state.hidden && id ? `<button class="cfm hide" data-hide="${id}" title="Nascondi dalla mia vista" aria-label="Nascondi dalla mia vista">${EYE_OFF}</button>` : "");
+const delCtl = (id) => (state.canConfirm && id ? `<button class="cfm del" data-del="${id}" title="Elimina dall'app" aria-label="Elimina dall'app">${TRASH}</button>` : "") + hideCtl(id);
 const confirmCtl = (id, extra = "") => (state.canConfirm && id ? `<div class="cfm-row" role="group" aria-label="Conferma">${[["mine", state.selfKey, "mia"], ["casa", "casa", "comune"]].map(([k, o, l]) =>
-  `<button class="cfm" data-cfm="${k}" data-ev="${id}" title="Conferma: ${l}">${CHECK}${who(o)}<small>${l}</small></button>`).join("")}${extra}</div>` : "");
-const confirmedCtl = (eventId, owner, extra = "") => `<div class="cfm-row"><span class="cfm-ok" title="Confermata">${CHECK}${who(owner)}</span>${state.canConfirm ? `<button class="cfm undo" data-uncfm="${eventId}" title="Annulla conferma" aria-label="Annulla conferma">${UNDO}</button>` : ""}${extra}</div>`;
+  `<button class="cfm" data-cfm="${k}" data-ev="${id}" title="Conferma: ${l}">${CHECK}${whoFull(o)}<small>${l}</small></button>`).join("")}${extra}</div>` : "");
+const confirmedCtl = (eventId, owner, extra = "") => `<div class="cfm-row"><span class="cfm-ok" title="Confermata">${CHECK}${whoFull(owner)}</span>${state.canConfirm ? `<button class="cfm undo" data-uncfm="${eventId}" title="Annulla conferma" aria-label="Annulla conferma">${UNDO}</button>` : ""}${extra}</div>`;
 /** Conflitto gestito solo nell'app: spunta; primo tocco la arma ("Gestito?"), il secondo salva. Annulla dalla voce "Conflitti gestiti". */
 const rsvCtl = (c) => (state.canConfirm && c.casa.id && c.personal.id ? `<input class="rnote" maxlength="80" placeholder="Nota" aria-label="Nota" enterkeyhint="done"><button class="cfm rsv" data-rsv="${c.casa.id}|${c.personal.id}" title="Gestito" aria-label="Segna come gestito">${CHECK}</button>` : "");
 const rsvList = (ok, day) => ok.length ? `<details class="gone rsv"${state.rsvOpen ? " open" : ""}><summary>${CHECK}<span>Conflitti gestiti</span><em>${ok.length}</em></summary>${ok.map((c) =>
-  `<div class="gone-row"><b class="d">${day(c.date)}</b><span class="pair">${stack(c.casa)}${CLASH_ICON}${stack(c.personal)}${c.note ? `<span class="rn">${esc(c.note)}</span>` : ""}</span>${c.by ? who(c.by) : ""}${state.canConfirm ? `<button class="cfm" data-unrsv="${c.rows.map((r) => r.join(",")).join(";")}" title="Annulla" aria-label="Annulla gestito">${UNDO}</button>` : ""}</div>`).join("")}</details>` : "";
+  `<div class="gone-row"><b class="d">${day(c.date)}</b><span class="pair">${stack(c.casa)}${CLASH_ICON}${stack(c.personal)}${c.note ? `<span class="rn">${esc(c.note)}</span>` : ""}</span>${c.by ? whoFull(c.by) : ""}${state.canConfirm ? `<button class="cfm" data-unrsv="${c.rows.map((r) => r.join(",")).join(";")}" title="Annulla" aria-label="Annulla gestito">${UNDO}</button>` : ""}</div>`).join("")}</details>` : "";
 const clashRow = (list) => `<div class="chips">${CLASH_ICON}${list.map(chip).join("")}</div>`;
 
 /** Conflitti: un impegno del Comune che si sovrappone a uno personale (Francesco o Alice). Marca gli eventi (_conf) e restituisce l'elenco per l'avviso.
@@ -143,6 +147,8 @@ const PIN_IC = SVG('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', 14)
 const TOP_IC = SVG('<path d="M4 4h16"/><path d="M12 20V9M7 14l5-5 5 5"/>', 14);
 const CROSS = SVG('<path d="M6 6l12 12M18 6L6 18"/>', 11);
 const FLAG = SVG('<path d="M5 21V4"/><path d="M5 4h12l-2 4 2 4H5"/>', 11); // «Ci sono io»
+const HELP_IC = SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><path d="M12 16.5v.5"/>', 16); // «Chiedi aiuto»
+const NO_IC = SVG('<path d="M6 6l12 12M18 6L6 18"/>', 16);
 const EXIT_IC = SVG('<path d="M6 6l12 12M18 6L6 18"/>', 16); // «Non ci sono»: una X, non la freccia (che e' l'uscita da scuola)
 const FLAG_B = SVG('<path d="M5 21V4"/><path d="M5 4h12l-2 4 2 4H5"/>', 16);
 const whoK = (w) => (w ? (w.type === "member" ? "m:" : "s:") + w.id : "");
@@ -158,6 +164,8 @@ function coverageOf(w) {
   }
   return by;
 }
+/** Icona del turno: attivita' + freccia della direzione (dal turno; ripiego sul tipo). */
+const slotIcOf = (o) => { const sl = state.cov && state.cov.input.slots.find((z) => z.id === o.slotId); return sl ? FAM.slotIc(sl) : FAM.slotIcon(o.kind); };
 const covTime = (o) => COVERAGE.shortTime(o.at, state.cov.input.timezone);
 const covMin = (o) => { const d = new Date(o.at); return d.getHours() * 60 + d.getMinutes(); };
 const covForcedTxt = (o) => (o.forced ? [o.forced.leavesAt ? `${CT().ui.leavesAt} ${o.forced.leavesAt}` : "", o.forced.note].filter(Boolean) : []);
@@ -166,7 +174,7 @@ const covWhy = (o) => [CT().status[o.status], ...covForcedTxt(o), ...new Set(o.r
 const covClash = (o) => (o.status === "forced" && o.reasons.some((r) => r.code === "double") ? " clash" : "");
 /** Figlio — filo — responsabile (o croce rossa se scoperto). */
 const covLink = (o, big, full) => `<span class="cov-link">${FAM.who({ type: "member", id: o.childId }, big, full)}<i class="cov-line"></i>${o.responsible ? `<span class="cov-r">${FAM.who(o.responsible, big, full)}</span>` : `<i class="cov-x">${CROSS}</i>`}</span>`;
-const covChip = (o, extra = "") => `<button class="cov s-${o.status}${covClash(o)}${extra}" data-cov="${esc(o.slotId + "|" + o.date)}" title="${esc(covWhy(o))}">${FAM.slotIcon(o.kind)}<b>${esc(covTime(o))}</b>${covLink(o)}${o.status === "forced" ? `<i class="cov-fx">${FLAG}</i>` : ""}</button>`;
+const covChip = (o, extra = "") => `<button class="cov s-${o.status}${covClash(o)}${extra}" data-cov="${esc(o.slotId + "|" + o.date)}" title="${esc(covWhy(o))}">${slotIcOf(o)}<b>${esc(covTime(o))}</b>${covLink(o)}${o.status === "forced" ? `<i class="cov-fx">${FLAG}</i>` : ""}</button>`;
 const covInRange = (o) => { const m = covMin(o); return m >= R0 && m <= R1; };
 /** Interruttore della resa (solo quando ci sono turni). */
 const covCtl = () => `<div class="seg covseg" role="group" aria-label="${esc(CT().title)}"><span class="covlab" title="${esc(CT().title)}">${SHIELD}${state.cov.demo ? `<small>${esc(CT().ui.preview)}</small>` : ""}</span>${[["top", TOP_IC, CT().ui.modeTop], ["time", PIN_IC, CT().ui.modeTime]].map(([k, ic, l]) =>
@@ -208,9 +216,22 @@ function dayCard(day, cov) {
   </article>`;
 }
 
+const filtered = (w0) => (state.hideOwner.size ? { ...w0, days: w0.days.map((d) => ({ ...d, events: d.events.filter((e) => !state.hideOwner.has(e.owner)) })) } : w0);
+/** Solo l'HTML della settimana in state.week (niente scritture sulla pagina): serve anche alle anteprime dello scorrimento. */
+function weekHtml() {
+  const w = filtered(state.week);
+  const confl = markConflicts(w);
+  const day = (iso) => cap(new Date(iso + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric" }));
+  const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th></th><th></th><th></th>${state.canConfirm ? "<th></th>" : ""}</tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td class="cdel">${stack(c.casa)}${delCtl(c.casa.id)}</td><td>${CLASH_ICON}</td><td class="cdel">${stack(c.personal)}${delCtl(c.personal.id)}</td>${state.canConfirm ? `<td class="act">${rsvCtl(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
+  const alerts = conflictCards + rsvList(confl.ok, day) + (atStart() ? state.alerts.map((a) => `<div class="card alert"><div class="et">Attenzione</div><b>${cap(a.weekday)} ${new Date(a.date + "T12:00").getDate()}</b>: siete entrambi impegnati alle ${a.hours.map((h) => String(h).padStart(2, "0") + ":00").join(" e alle ")}</div>`).join("") : "");
+  const cov = coverageOf(w);
+  const toggle = `<div class="me">${viewSeg("vseg")}${cov ? covCtl() : ""}${workCtl()}${legendHtml()}</div>`;
+  return alerts + toggle + (state.view === "grid" ? gridWeek(w, cov) : w.days.map((d) => dayCard(d, cov && cov[d.date])).join(""));
+}
+
 function renderWeek() {
   const w0 = state.week; state.railMo = 0;
-  const w = state.hideOwner.size ? { ...w0, days: w0.days.map((d) => ({ ...d, events: d.events.filter((e) => !state.hideOwner.has(e.owner)) })) } : w0, n = w.days.length;
+  const w = filtered(w0), n = w.days.length;
   const first = new Date(w.first + "T12:00"), last = new Date(first.getTime() + (n - 1) * 864e5);
   $("title").textContent = atStart() ? (n === 7 ? "Questa settimana" : "Prossimi giorni") : first.toLocaleDateString("it-IT", { day: "numeric", month: "long" });
   $("subtitle").textContent = `${first.getMonth() === last.getMonth() ? first.getDate() : first.toLocaleDateString("it-IT", { day: "numeric", month: "long" })}–${last.toLocaleDateString("it-IT", { day: "numeric", month: "long" })}`; // «28 dicembre–3 gennaio», non «28–3 gennaio»
@@ -220,14 +241,8 @@ function renderWeek() {
   const longR = first.getMonth() === last.getMonth() ? `${first.getDate()}–${last.getDate()} ${lm(last)} ${last.getFullYear()}` : `${first.getDate()} ${lm(first)} – ${last.getDate()} ${lm(last)} ${last.getFullYear()}`;
   setNavRange(shortR, longR, isoWeek(first));
   $("today").hidden = atStart();
-  const confl = markConflicts(w);
-  const day = (iso) => cap(new Date(iso + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric" }));
-  const conflictCards = confl.length ? `<div class="card alert cnf wide" role="alert"><div class="et">Conflitti<em>${confl.length}</em></div><table class="ctab"><thead><tr><th>Giorno</th><th></th><th></th><th></th>${state.canConfirm ? "<th></th>" : ""}</tr></thead><tbody>${confl.map((c) => `<tr><td class="d">${day(c.date)}</td><td class="cdel">${stack(c.casa)}${delCtl(c.casa.id)}</td><td>${CLASH_ICON}</td><td class="cdel">${stack(c.personal)}${delCtl(c.personal.id)}</td>${state.canConfirm ? `<td class="act">${rsvCtl(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
-  const alerts = conflictCards + rsvList(confl.ok, day) + (atStart() ? state.alerts.map((a) => `<div class="card alert"><div class="et">Attenzione</div><b>${cap(a.weekday)} ${new Date(a.date + "T12:00").getDate()}</b>: siete entrambi impegnati alle ${a.hours.map((h) => String(h).padStart(2, "0") + ":00").join(" e alle ")}</div>`).join("") : "");
-  const cov = coverageOf(w);
-  const toggle = `<div class="me">${viewSeg("vseg")}${cov ? covCtl() : ""}${workCtl()}${legendHtml()}</div>`;
   document.querySelector("main").classList.toggle("wide", state.view === "grid");
-  $("view").innerHTML = alerts + toggle + (state.view === "grid" ? gridWeek(w, cov) : w.days.map((d) => dayCard(d, cov && cov[d.date])).join(""));
+  $("view").innerHTML = weekHtml();
   if (state.view === "grid") scrollToNow();
   renderRail(w0);
   renderViewBar();
@@ -277,7 +292,7 @@ function availOn(date) {
     if (!OWN[o] || state.hideOwner.has(o)) continue;
     const ov = (A.over || []).find((z) => z.member_id === inv[o] && z.on_date === date), mid = inv[o];
     if (ov) { if (ov.starts) out.work.push({ o, mid, date, s: mn(ov.starts), e: mn(ov.ends), note: ov.note || "orario del giorno", ex: true }); else out.work.push({ o, mid, date, s: 0, e: 0, note: ov.note || "libero", ex: true, free: true }); continue; }
-    for (const x of A.work) if (A.key[x.member_id] === o && (x.weekdays || []).includes(wd)) out.work.push({ o, mid, date, s: mn(x.starts), e: mn(x.ends), note: x.label || "" });
+    for (const x of A.work) if (A.key[x.member_id] === o && (x.weekdays || []).includes(wd) && (!x.week_parity || !window.COVERAGE || ((p) => p === null || p === x.week_parity)(COVERAGE.weekParityOf(date, x.parity_from)))) out.work.push({ o, mid, date, s: mn(x.starts), e: mn(x.ends), note: x.label || "" });
   }
   for (const x of A.away) { const o = A.key[x.member_id]; if (OWN[o] && o !== "casa" && !state.hideOwner.has(o) && date >= x.from_date && date <= x.to_date) out.away.push({ o, all: !x.from_time, s: x.from_time ? mn(x.from_time) : 0, e: x.to_time ? mn(x.to_time) : 1440, note: x.note || "" }); }
   return out;
@@ -295,7 +310,7 @@ function gridWeek(w, cov) {
   const nowMin = (() => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); })();
   const heads = w.days.map((day) => {
     const d = new Date(day.date + "T12:00");
-    return `<div class="gh${day.today ? " today" : ""}"><span>${d.toLocaleDateString("it-IT", { weekday: "short" })}</span><b>${d.getDate()}</b></div>`;
+    return `<div class="gh${day.today ? " today" : ""}"${window.FAM && FAM.canEditDay && FAM.canEditDay() ? ` data-wod="${day.date}"` : ""}><span>${d.toLocaleDateString("it-IT", { weekday: "short" })}</span><b>${d.getDate()}</b>${wlHtml(day)}</div>`;
   }).join("");
   // Riga «tutto il giorno»: un impegno di piu' giorni e' UNA barra che attraversa le colonne (titolo una volta sola); fuori casa come barra con la valigia.
   const grp = new Map(), addG = (key, i, item) => { if (!grp.has(key)) grp.set(key, { item, days: [] }); grp.get(key).days.push(i); };
@@ -370,7 +385,7 @@ function showEvent(e, date) {
   state.evKey = null;
   $("ev-body").innerHTML = `<div class="et">${esc(NAME[e.owner] || "")} · ${dayLabel(date)}</div><h2>${esc(e.title)}</h2><p class="meta">${esc(e.time)}${e.location ? " · " + esc(e.location) : ""}</p>`
     + (e._note ? `<p class="rnote-show">${CHECK_S}${esc(e._note)}</p>` : "")
-    + (e.confirmed ? confirmedCtl(e.confirmed.eventId, e.owner, delCtl(e.id)) : isProposal(e) ? confirmCtl(e.id, delCtl(e.id)) : state.canConfirm && e.id ? `<div class="cfm-row">${delCtl(e.id)}</div>` : "");
+    + (e.confirmed ? confirmedCtl(e.confirmed.eventId, e.owner, delCtl(e.id)) : isProposal(e) ? confirmCtl(e.id, delCtl(e.id)) : (state.canConfirm || state.hidden) && e.id ? `<div class="cfm-row">${delCtl(e.id)}</div>` : "");
   openEv();
 }
 
@@ -410,6 +425,16 @@ function showCoverage(key) {
   const notes = o.reasons.filter((r) => !r.who);
   let subs = "";
   if (state.canConfirm && !state.cov.subsOnline) subs = `<div class="chips"><span class="fm-tag bad">${esc(T.ui.notOnline)}</span></div>`;
+  // «Chiedi aiuto» (0021): turno scoperto, a un altro adulto con account; la richiesta aperta resta visibile come chip
+  let help = "";
+  if (state.cov.helpOnline && state.cov.canForce && open && me && me !== o.childId && o.status === "uncovered") {
+    const sent = new Set((state.cov.helpOpen || []).filter((r) => r.slot_id === o.slotId && r.on_date === o.date && r.requester_id === me).map((r) => r.recipient_id));
+    const who = (a) => FAM.who({ type: "member", id: a.id }, false, true);
+    const chips = (state.cov.helpAdults || []).map((a) => sent.has(a.id)
+      ? `<span class="fm-tag help-sent" title="Richiesta inviata">${who(a)}${CHECK_S}</span>`
+      : `<button type="button" class="cfm help-ask" data-covhelp="${esc(key + "|" + a.id)}" title="Chiedi aiuto a ${esc(a.name)}">${HELP_IC}${who(a)}</button>`).join("");
+    if (chips) help = `<div class="cov-help"><span class="fm-l">${HELP_IC}<small>Chiedi aiuto</small></span>${chips}</div>`;
+  }
   // «Non ci sono»: chi copre (o ha detto «Ci sono io») si toglie per quel giorno anche se nessun altro e' libero: il turno resta scoperto e gli altri adulti vengono avvisati
   let step = "";
   if (state.cov.stepOnline && open && me && me !== o.childId) {
@@ -419,9 +444,9 @@ function showCoverage(key) {
   }
   const ftags = o.forced ? `<div class="chips"><span class="fm-tag forced">${FAM.who({ type: "member", id: o.forced.memberId }, false, true)}${FLAG}</span>${o.forced.leavesAt ? `<span class="fm-tag" title="${esc(T.ui.leavesAt)}">${PIN_IC}<b>${esc(o.forced.leavesAt)}</b></span>` : ""}${o.forced.note ? `<span class="fm-tag">${esc(o.forced.note)}</span>` : ""}</div>` : "";
   $("ev-body").innerHTML = `<div class="et">${esc(T.title)} · ${dayLabel(o.date)}</div>
-    <h2 class="cov-h">${FAM.slotIcon(o.kind)}<span>${esc(slot.label || T.kind[o.kind] || "")}</span><b>${esc(covTime(o))}</b></h2>
+    <h2 class="cov-h">${slotIcOf(o)}<span>${esc(slot.label || T.kind[o.kind] || "")}</span><b>${esc(covTime(o))}</b></h2>
     <div class="cov-big s-${o.status}${covClash(o)}">${covLink(o, true, true)}<span class="cov-st">${esc(T.status[o.status])}</span></div>${ftags}${tags}
-    <div class="cov-sec">${canPick ? `<details class="cov-pickd"${state.pickOpen || curK ? " open" : ""}><summary><span>Solo per questo giorno</span><em>${curK ? FAM.who(whoFromK(curK), false, true) : "chi copre?"}</em></summary><div class="cov-chain">${chain}</div></details>` : `<span class="fm-l">Chi copre</span><div class="cov-chain">${chain}</div>`}${notes.length ? `<p class="meta">${say(notes)}</p>` : ""}</div>${step ? `<div class="cov-sec">${step}</div>` : ""}${subs ? `<div class="cov-sec">${subs}</div>` : ""}${state.cov.canSub ? `<button class="cfm cov-edit" data-covedit="${esc(o.slotId)}" title="Cambia chi copre, i giorni e l'ora per tutti i giorni di questo turno">${FAM.icon("edit") || ""}<small>Modifica tutti i giorni</small></button>` : ""}`;
+    <div class="cov-sec">${canPick ? `<details class="cov-pickd"${state.pickOpen || curK ? " open" : ""}><summary><span>Solo per questo giorno</span><em>${curK ? FAM.who(whoFromK(curK), false, true) : "chi copre?"}</em></summary><div class="cov-chain">${chain}</div></details>` : `<span class="fm-l">Chi copre</span><div class="cov-chain">${chain}</div>`}${notes.length ? `<p class="meta">${say(notes)}</p>` : ""}</div>${step ? `<div class="cov-sec">${step}</div>` : ""}${help ? `<div class="cov-sec">${help}</div>` : ""}${subs ? `<div class="cov-sec">${subs}</div>` : ""}${state.cov.canSub ? `<button class="cfm cov-edit" data-covedit="${esc(o.slotId)}" title="Cambia chi copre, i giorni e l'ora per tutti i giorni di questo turno">${FAM.icon("edit") || ""}<small>Modifica tutti i giorni</small></button>` : ""}`;
   if (!$("ev").open) openEv();
 }
 
@@ -471,13 +496,22 @@ function wireSwipe(host) {
   });
 }
 /* ---------- Programma: vista a tabella dei giorni (dopo Elenco) ---------- */
+/** Postazioni Home/Ufficio per persona sopra il giorno (Google workingLocation). In Anteprima senza dati vere si mostrano esempi; senza dati non compare niente. */
+const WL_DEMO = { francesco: { 1: "office", 2: "home", 3: "office", 4: "home", 5: "office" }, alice: { 1: "home", 2: "office", 3: "home", 4: "office", 5: "home" } };
+const wlOf = (day) => {
+  if (day.wl && day.wl.length) return day.wl;
+  if (localStorage.getItem("famDemoOn") !== "1") return [];
+  const wd = new Date(day.date + "T12:00").getDay();
+  return ["francesco", "alice"].filter((o) => WL_DEMO[o][wd]).map((o) => ({ owner: o, kind: WL_DEMO[o][wd] }));
+};
+const wlHtml = (day) => { const l = wlOf(day); return l.length ? `<div class="wl">${l.map((x) => `<i class="wlc o-${OWN[x.owner] || "c"}" title="${esc((NAME[x.owner] || "") + " · " + (x.kind === "home" ? "Casa" : "Ufficio"))}">${esc(INITIAL[x.owner] || "")}${x.kind === "home" ? IC_HOME : IC_OFFICE}</i>`).join("")}</div>` : ""; };
 const IC_HOME = SVG('<path d="M4 11l8-7 8 7M6 10v10h12V10"/>', 16), IC_OFFICE = SVG('<path d="M5 20V4h10v16M15 9h4v11M9 8h2M9 12h2M9 16h2M3 20h18"/>', 16), IC_PIN = SVG('<path d="M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>', 16);
 const placeIc = (p) => (/casa/i.test(p) ? IC_HOME : /ufficio/i.test(p) ? IC_OFFICE : IC_PIN);
 /** Turno critico affidato a chi legge (entrata/uscita scuola, sport): riga evidenziata in cima al giorno. */
 function inboxAssign(o) {
   const inp = state.cov.input, slot = inp.slots.find((z) => z.id === o.slotId) || {}, child = inp.members.find((m) => m.id === o.childId);
   const name = `${slot.label || COVERAGE.COVERAGE_TEXT.kind[o.kind] || ""}${child ? " " + child.name : ""}`.trim();
-  return `<div class="ib-row ib-as s-${o.status}" title="${esc(covWhy(o))}"><span class="ib-t">${esc(covTime(o))}</span><span class="ib-ai">${FAM.slotIcon(o.kind)}</span><span class="ib-e"><b>${esc(name)}</b><small>${o.status === "tentative" ? "Assegnato a te · da confermare" : o.forced ? "Hai detto «Ci sono io»" : o.override ? "Assegnato a te per questo giorno" : "Assegnato a te"}</small></span></div>`;
+  return `<div class="ib-row ib-as s-${o.status}" title="${esc(covWhy(o))}"><span class="ib-t">${esc(covTime(o))}</span><span class="ib-ai">${slotIcOf(o)}</span><span class="ib-e"><b>${esc(name)}</b><small>${o.status === "tentative" ? "Assegnato a te · da confermare" : o.forced ? "Hai detto «Ci sono io»" : o.override ? "Assegnato a te per questo giorno" : "Assegnato a te"}</small></span></div>`;
 }
 const IC_COIN = SVG('<circle cx="12" cy="12" r="9"/><path d="M15.5 9a4 4 0 1 0 0 6M7.5 11h5M7.5 13.5h5"/>', 18);
 /** Posso sostituire: il turno e' affidato a una babysitter (compenso) ma io (chi legge) sono libero in quella fascia: risparmio. */
@@ -487,7 +521,7 @@ function inboxSave(o) {
   return `<div class="ib-row ib-sv"><span class="ib-t">${esc(covTime(o))}</span><span class="ib-ai">${IC_COIN}</span><span class="ib-e"><b>Puoi sostituire ${esc(sp ? sp.name : "la babysitter")}: ${esc(name)}</b><small>Sei libero: risparmi la babysitter</small></span></div>`;
 }
 const regEv = (e, d) => { (state.evReg = state.evReg || []).push([e, d]); return state.evReg.length - 1; };
-const inboxRow = (e, d) => `<div class="ib-row${e.allDay ? " all" : ""}" data-reg="${regEv(e, d)}"><span class="ib-t">${e.allDay ? "" : esc(e.time.replace("-", "–"))}</span><i class="sw ${OWN[e.owner] || "c"}" title="${esc(NAME[e.owner] || "")}"></i><span class="ib-e"><b>${esc(e.title)}</b>${e.location ? `<small>${esc(e.location)}</small>` : ""}</span></div>`;
+const inboxRow = (e, d) => `<div class="ib-row${e.allDay ? " all" : ""}" data-reg="${regEv(e, d)}"><span class="ib-t">${e.allDay ? "" : esc(e.time.replace("-", "–"))}</span><i class="sw ${OWN[e.owner] || "c"}" title="${esc(NAME[e.owner] || "")}"></i><span class="ib-e"><b>${esc(e.title)}</b>${e.location ? `<small>${esc(e.location)}</small>` : ""}</span>${whoFull(e.owner)}</div>`;
 function inboxDay(d, mine, save) {
   const ev = d.events.filter((e) => !e.proposal).sort((a, b) => (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0) || (a.s || 0) - (b.s || 0));
   const places = (d.places || []).map((p) => `<span class="ib-pl" title="${esc(p)}">${placeIc(p)}<span>${esc(p.replace(/^\P{L}+/u, ""))}</span></span>`).join("");
@@ -509,19 +543,23 @@ async function loadInbox() {
   if (!state.cov && window.FAM && window.COVERAGE) state.cov = await FAM.coverageInput().catch(() => null);
   const me = SUPA.self && SUPA.self.id;
   const mineOf = (x) => { // turni critici assegnati a me, per data; e quelli affidati alla babysitter che potrei coprire io
-    const out = {}, save = {};
+    const out = {}, save = {}, todo = [];
+    if (state.cov && window.COVERAGE && x.days.length) { // «Da risolvere»: turni ancora scoperti dei giorni mostrati (da oggi in poi)
+      const inp0 = { ...state.cov.input, events: x.cov || [] }, t0 = iso(new Date());
+      for (const o of COVERAGE.computeCoverage(inp0, x.days[0].date, x.days.length)) if (o.status === "uncovered" && o.date >= t0) todo.push(o);
+    }
     if (me && state.cov && window.COVERAGE && x.days.length) {
       const inp = { ...state.cov.input, events: x.cov || [] }, today = iso(new Date());
       for (const o of COVERAGE.computeCoverage(inp, x.days[0].date, x.days.length)) {
         if (!o.responsible) continue;
         if (o.responsible.type === "member" && o.responsible.id === me) (out[o.date] = out[o.date] || []).push(o);
-        else if (o.responsible.type === "support" && o.date >= today && (inp.support.find((z) => z.id === o.responsible.id) || {}).kind === "babysitter") { // solo chi ha un compenso: i nonni sono una scelta
+        else if (o.responsible.type === "support" && o.date >= today && ((z) => (z.paid != null ? z.paid : z.kind === "babysitter"))(inp.support.find((z) => z.id === o.responsible.id) || {})) { // solo chi ha un compenso: i nonni sono una scelta
           const mineOcc = COVERAGE.possibleSubstitutes(inp, o.slotId, o.date).find((c) => c.who.type === "member" && c.who.id === me);
           if (mineOcc && ["covered", "substitute"].includes(mineOcc.occurrence.status) && mineOcc.occurrence.responsible && mineOcc.occurrence.responsible.id === me) (save[o.date] = save[o.date] || []).push(o);
         }
       }
     }
-    return { out, save };
+    return { out, save, todo };
   };
   state.inbox = [{ kind: "day", title: nd === 1 ? "Programma di oggi" : `Programma dei prossimi ${nd} giorni`, from: tom, days: d.days, ...mineOf(d) }, { kind: "week", title: "Programma della settimana", from: wk, days: w.days, ...mineOf(w) }];
 }
@@ -538,14 +576,37 @@ function wireInboxTabs() { $("view").querySelectorAll("[data-ibtab]").forEach((b
 const IC_HIST = SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', 20);
 const IC_BELL = SVG('<path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>', 20);
 /** Striscia vistosa in cima a Giorni e Settimana: cosa e' stato aggiunto, spostato o cancellato dopo l'ultimo riepilogo. */
+/** Richieste di aiuto aperte per me (da oggi in poi). */
+const helpForMe = () => { const c = state.cov, today = new Date().toLocaleDateString("sv-SE"); return c && c.me ? (c.helpOpen || []).filter((r) => r.recipient_id === c.me && r.on_date >= today) : []; };
+function helpStrip() {
+  const list = helpForMe(); if (!list.length) return "";
+  const c = state.cov, T = CT();
+  return list.map((r) => {
+    const sl = c.input.slots.find((z) => z.id === r.slot_id) || {}, by = { type: "member", id: r.requester_id };
+    return `<div class="ib-help"><div class="ib-hq">${HELP_IC}${FAM.who(by, true, true)}<span class="ib-hw"><b>${esc(sl.label || (T.kind && T.kind[sl.kind]) || "Turno")}</b><small>${esc(dayLabel(r.on_date))} · ${esc(sl.at || "")}</small></span></div><div class="ib-ha"><button type="button" class="cfm help-yes" data-helpans="${esc(r.id)}|1">${FLAG_B}<small>${esc(T.ui.forceMe)}</small></button><button type="button" class="cfm help-no" data-helpans="${esc(r.id)}|0">${NO_IC}<small>Non posso</small></button></div></div>`;
+  }).join("");
+}
 function newsStrip() {
   const un = unreadNews(); if (!un.length) return "";
   const by = { new: 0, changed: 0, cancelled: 0 }; un.forEach((n) => by[n.kind]++);
   return `<button type="button" class="ib-news" data-ibtab="news" title="Vai alle novità">${["new", "changed", "cancelled"].filter((k) => by[k]).map((k) => `<span class="nk k-${k}">${KIND_IC[k]}<b>${by[k]}</b><small>${KIND_TIP[k]}</small></span>`).join("")}</button>`;
 }
+/** «Da risolvere»: turni scoperti dei giorni mostrati, ciascuno con «Chiedi aiuto» (stessa regola del pannello del turno). */
+function todoBlock(m) {
+  const list = m.todo || []; if (!list.length) return "";
+  const c = state.cov, me = c && c.me, T = CT(), can = c && c.helpOnline && c.canForce && me;
+  const rows = list.map((o) => {
+    const sl = c.input.slots.find((z) => z.id === o.slotId) || {}, child = c.input.members.find((z) => z.id === sl.childId);
+    const sent = new Set((c.helpOpen || []).filter((r) => r.slot_id === o.slotId && r.on_date === o.date && r.requester_id === me).map((r) => r.recipient_id));
+    const chips = can && me !== sl.childId ? (c.helpAdults || []).map((a) => { const w = FAM.who({ type: "member", id: a.id }, false, true);
+      return sent.has(a.id) ? `<span class="fm-tag help-sent" title="Richiesta inviata">${w}${CHECK_S}</span>` : `<button type="button" class="cfm help-ask" data-ibhelp="${esc(o.slotId + "|" + o.date + "|" + a.id)}" title="Chiedi aiuto a ${esc(a.name)}">${HELP_IC}${w}</button>`; }).join("") : "";
+    return `<div class="ib-row ib-td"><span class="ib-t">${esc(covTime(o))}</span><span class="ib-ai">${slotIcOf(o)}</span><span class="ib-e"><b>${esc(sl.label || (T.kind && T.kind[o.kind]) || "Turno")}${child ? " " + esc(child.name) : ""}</b><small>${esc(dayLabel(o.date))}</small></span><span class="ib-tc">${chips}</span></div>`;
+  }).join("");
+  return `<section class="ib-todo" aria-label="Da risolvere"><div class="ib-th">${HELP_IC}<b>Da risolvere</b><em>${list.length}</em></div>${rows}</section>`;
+}
 function inboxMsg(m) {
   const days = state.hideOwner.size ? m.days.map((d) => ({ ...d, events: d.events.filter((e) => !state.hideOwner.has(e.owner)) })) : m.days;
-  return `<section class="ib-msg k-${m.kind}"><div class="ib-head"><b>${esc(m.title)}</b><small>${esc(rangeLabel(days))}</small></div><div class="ib-body">${days.map((d) => inboxDay(d, m.out[d.date], m.save[d.date])).join("")}</div></section>`;
+  return `${todoBlock(m)}<section class="ib-msg k-${m.kind}"><div class="ib-head"><b>${esc(m.title)}</b><small>${esc(rangeLabel(days))}</small></div><div class="ib-body">${days.map((d) => inboxDay(d, m.out[d.date], m.save[d.date])).join("")}</div></section>`;
 }
 function markInboxRead(m) {
   const r = readBox(); if (r.has(inboxKey(m))) return;
@@ -572,7 +633,7 @@ async function renderInbox() {
   if (state.tab !== "inbox") return;
   const cur = inboxTab(), m = state.inbox.find((x) => x.kind === cur);
   const nd = inboxDays(), cnt = cur === "day" ? `<div class="mseg ib-n" role="group" aria-label="Quanti giorni">${[1, 2, 3].map((n) => `<button type="button" data-ibn="${n}" aria-pressed="${n === nd}" title="${n === 1 ? "Solo oggi" : `Oggi e i ${n - 1} success${n === 2 ? "ivo" : "ivi"}`}"><b>${n}</b></button>`).join("")}</div>` : "";
-  $("view").innerHTML = `<div class="ib-bar">${inboxBar(cur)}${cnt}</div>${newsStrip()}${inboxMsg(m)}`;
+  $("view").innerHTML = `<div class="ib-bar">${inboxBar(cur)}${cnt}</div>${helpStrip()}${newsStrip()}${inboxMsg(m)}`;
   $("view").querySelectorAll("[data-ibn]").forEach((b) => b.addEventListener("click", () => { localStorage.setItem("inboxDays", b.dataset.ibn); state.inbox = null; renderInbox(); }));
   wireInboxTabs();
   markInboxRead(m); badges();
@@ -623,28 +684,35 @@ function renderProps() {
   $("title").textContent = "Proposte";
   $("subtitle").textContent = "Eventi da confermare tra voi due";
   const items = (state.props && state.props.items) || [];
-  const open = items.filter((p) => p.status === "pending"), closed = items.filter((p) => p.status !== "pending");
+  const open = items.filter((p) => p.status === "pending"), closed = items.filter((p) => p.status !== "pending" && p.status !== "confirmed"), acceptedLocal = items.filter((p) => p.status === "confirmed");
   const me = `<div class="me"><div class="seg" role="group" aria-label="Chi sei">${["francesco", "alice"].map((k) => `<button data-me="${k}" aria-pressed="${state.me === k}">${who(k)} ${esc(NAME[k])}</button>`).join("")}</div><button class="btn primary" id="new" ${state.me ? "" : "disabled"}>Nuova proposta</button></div>${state.me ? "" : '<p class="meta">Scegli chi sei per proporre o rispondere.</p>'}`;
   const warn = state.props && !state.props.canWrite ? `<p class="conf">Le conferme non finiscono ancora nel calendario: manca il permesso di scrittura. Lancia <b>python3 pwa/get_write_token.py</b> una volta.</p>` : "";
   const todo = state.cal.filter((p) => !p.confirmed), done = state.cal.filter((p) => p.confirmed);
   const cal = (todo.length ? `<div class="section-title">Dal calendario (con «?»)</div>${todo.map(calCard).join("")}` : "")
-    + (done.length ? `<div class="section-title">Confermate</div>${done.map(calCard).join("")}` : "");
+    ;
+  // Le proposte accettate si archiviano: restano consultabili (e annullabili) in una sezione chiusa
+  const archN = done.length + acceptedLocal.length;
+  const arch = archN ? `<details class="gone arch"${state.archOpen ? " open" : ""} id="arch-fold"><summary>${CHECK}<span>Archivio</span><em>${archN}</em></summary>${done.map(calCard).join("")}${acceptedLocal.map(propCard).join("")}</details>` : "";
   const gone = state.dismissed.length ? `<details class="gone"${state.goneOpen ? " open" : ""}><summary>${TRASH}<span>Eliminati</span><em>${state.dismissed.length}</em></summary>${state.dismissed.map((d) =>
-    `<div class="gone-row">${who(d.owner)}<span><b>${esc(d.title)}</b><small>${esc(cap(new Date(d.date + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" })))} · ${esc(d.time.replace("-", "–"))}</small></span>${state.canConfirm ? `<button class="cfm" data-restore="${d.eventId}" title="Ripristina" aria-label="Ripristina">${RESTORE}</button>` : ""}</div>`).join("")}</details>` : "";
+    `<div class="gone-row">${whoFull(d.owner)}<span><b>${esc(d.title)}</b><small>${esc(cap(new Date(d.date + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" })))} · ${esc(d.time.replace("-", "–"))}</small></span>${state.canConfirm ? `<button class="cfm" data-restore="${d.eventId}" title="Ripristina" aria-label="Ripristina">${RESTORE}</button>` : ""}</div>`).join("")}</details>` : "";
+  const hid = state.hidden && state.hidden.length ? `<details class="gone"${state.hidOpen ? " open" : ""} id="hid-fold"><summary>${EYE_OFF}<span>Nascosti</span><em>${state.hidden.length}</em></summary>${state.hidden.map((d) =>
+    `<div class="gone-row">${whoFull(d.owner)}<span><b>${esc(d.title)}</b><small>${esc(cap(new Date(d.date + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" })))} · ${esc(d.time.replace("-", "–"))}</small></span><button class="cfm" data-unhide="${d.eventId}" title="Mostra di nuovo" aria-label="Mostra di nuovo">${RESTORE}</button></div>`).join("")}</details>` : "";
   // Proposte interne (Chi sei, Nuova proposta) solo col server locale; online restano quelle dal calendario.
   const local = state.props ? me + warn +
     (open.length ? open.map(propCard).join("") : `<div class="empty"><b>Nessuna proposta in sospeso</b>Proponi un impegno: l'altra persona vede subito se si sovrappone ad altro.</div>`) +
     (closed.length ? `<div class="section-title">Chiuse</div>${closed.map(propCard).join("")}` : "") : "";
   const none = !state.props && !state.cal.length ? `<div class="empty"><b>Nessuna proposta</b>Gli eventi con «?» nel titolo compaiono qui.</div>` : "";
   const tip = `<p class="tip">${SVG('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>', 18)}<span>Per creare una nuova proposta crea un evento sul tuo account Google Calendar. Nel nome inserisci un <b>?</b> alla fine per trasformarlo automaticamente in una proposta in FamilyCalendar.</span></p>`;
-  $("view").innerHTML = tip + cal + none + local + gone;
+  $("view").innerHTML = tip + cal + none + local + arch + hid + gone;
+  const hf = $("hid-fold"); if (hf) hf.addEventListener("toggle", () => { state.hidOpen = hf.open; });
+  const af = $("arch-fold"); if (af) af.addEventListener("toggle", () => { state.archOpen = af.open; });
 }
 
 /* ---------- caricamento e navigazione ---------- */
 function badges() {
   const n = unreadNews().length;
   const p = (state.props && state.props.items && state.me ? state.props.items.filter((x) => x.status === "pending" && x.by !== state.me).length : 0) + state.cal.filter((x) => !x.confirmed).length;
-  for (const [id, v] of [["badge-props", p], ["badge-inbox", unreadInbox() + n]]) { $(id).hidden = !v; $(id).textContent = v; }
+  for (const [id, v] of [["badge-props", p], ["badge-inbox", unreadInbox() + n + helpForMe().length]]) { $(id).hidden = !v; $(id).textContent = v; }
 }
 
 function render() {
@@ -677,7 +745,7 @@ async function loadAll(onFirst) {
     const [news, props] = await Promise.all([state.offset === 0 && state.dayOff === 0 ? api("/api/news").catch((e) => { console.warn("Novità:", e.message); return state.news; }) : state.news,
       api("/api/proposals").catch((e) => { console.warn("Proposte:", e.message); return state.props; })]);
     state.news = news || []; state.props = props;
-    [state.cal, state.dismissed] = await Promise.all([SUPA.proposals().catch(() => []), SUPA.dismissedList().catch(() => [])]);
+    [state.cal, state.dismissed, state.hidden] = await Promise.all([SUPA.proposals().catch(() => []), SUPA.dismissedList().catch(() => []), SUPA.hiddenList().catch(() => null)]);
     state.canConfirm = await SUPA.canConfirm().catch(() => false);
     state.selfKey = (SUPA.self && SUPA.self.key) || "";
     // turni critici della famiglia (o dell'Anteprima): senza turni resta null e la riga «Copertura» non compare
@@ -685,6 +753,7 @@ async function loadAll(onFirst) {
     if (window.FAM) FAM.setCommon(await FAM.commonName()); // nome del calendario comune scelto dagli adulti
     if (stale()) return;
     render();
+    if (window.swipePrefetch) window.swipePrefetch(true);
   } catch (e) {
     if (stale()) return;
     const expired = window.SUPA && (SUPA.expired || /JWT expired|refresh token/i.test(e.message));
@@ -699,14 +768,16 @@ async function loadAll(onFirst) {
 
 /** Dopo una conferma, un'eliminazione (o il loro annullamento) cambiano settimana, avvisi, proposte, eliminati e novita'. */
 async function refreshAfterConfirm() {
-  const [week, alerts, cal, dis] = await Promise.all([fetchWeek(), atStart() ? api("/api/alerts") : [], SUPA.proposals(), SUPA.dismissedList()]);
-  state.week = week; state.alerts = alerts; state.cal = cal; state.dismissed = dis;
+  const [week, alerts, cal, dis, hid] = await Promise.all([fetchWeek(), atStart() ? api("/api/alerts") : [], SUPA.proposals(), SUPA.dismissedList(), SUPA.hiddenList().catch(() => null)]);
+  state.week = week; state.alerts = alerts; state.cal = cal; state.dismissed = dis; state.hidden = hid;
   if (state.offset === 0 && state.dayOff === 0) state.news = (await api("/api/news")) || [];
   render();
 }
 
 document.addEventListener("click", async (ev) => {
   // righe di Elenco e InBox: un tocco ovunque sulla riga apre il dettaglio, come nella griglia
+  const wod = ev.target.closest("[data-wod]"); // tocco sull'intestazione del giorno: orario straordinario (anche senza fascia standard)
+  if (wod && !ev.target.closest("[data-wo]") && window.FAM && FAM.pickDay) return FAM.pickDay(wod.dataset.wod);
   const wo = ev.target.closest("[data-wo]");
   if (wo && window.FAM && FAM.editDay) { const [mid, dt] = wo.dataset.wo.split("|"); return FAM.editDay(mid, dt); }
   const rg = ev.target.closest("[data-reg]");
@@ -766,6 +837,20 @@ document.addEventListener("click", async (ev) => {
     }
     return;
   }
+  if (t.dataset.covhelp !== undefined) {
+    const [slotId, date, to] = t.dataset.covhelp.split("|"), row = t.closest(".cov-help");
+    row.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    try {
+      await FAM.askHelp(slotId, date, to);
+      state.cov = await FAM.coverageInput();
+      render();
+      showCoverage(slotId + "|" + date);
+    } catch (e) {
+      if (row.isConnected) row.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+      $("ev-body").insertAdjacentHTML("beforeend", `<p class="form-error" role="alert">${esc(e.message)}</p>`);
+    }
+    return;
+  }
   if (t.dataset.covstep !== undefined) {
     const [slotId, date, on] = t.dataset.covstep.split("|"), box = t.closest(".cov-step");
     box.querySelectorAll("button").forEach((b) => { b.disabled = true; });
@@ -777,6 +862,31 @@ document.addEventListener("click", async (ev) => {
     } catch (e) {
       if (box.isConnected) box.querySelectorAll("button").forEach((b) => { b.disabled = false; });
       $("ev-body").insertAdjacentHTML("beforeend", `<p class="form-error" role="alert">${esc(e.message)}</p>`);
+    }
+    return;
+  }
+  if (t.dataset.ibhelp !== undefined) { // «Da risolvere» in InBox: chiedi aiuto senza aprire il turno
+    const [slotId, date, to] = t.dataset.ibhelp.split("|"), row = t.closest(".ib-td");
+    row.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    try {
+      await FAM.askHelp(slotId, date, to);
+      state.cov = await FAM.coverageInput();
+      state.inbox = null; render();
+    } catch (e) {
+      if (row.isConnected) { row.querySelectorAll("button").forEach((b) => { b.disabled = false; }); row.insertAdjacentHTML("beforeend", `<p class="form-error" role="alert">${esc(e.message)}</p>`); }
+    }
+    return;
+  }
+  if (t.dataset.helpans !== undefined) { // InBox: risposta a una richiesta di aiuto
+    const [id, yes] = t.dataset.helpans.split("|"), card = t.closest(".ib-help"), req = ((state.cov && state.cov.helpOpen) || []).find((r) => r.id === id);
+    if (!req) return;
+    card.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    try {
+      await FAM.answerHelp(req, yes === "1");
+      state.cov = await FAM.coverageInput();
+      render();
+    } catch (e) {
+      if (card.isConnected) { card.querySelectorAll("button").forEach((b) => { b.disabled = false; }); card.insertAdjacentHTML("beforeend", `<p class="form-error" role="alert">${esc(e.message)}</p>`); }
     }
     return;
   }
@@ -809,13 +919,15 @@ document.addEventListener("click", async (ev) => {
     setTimeout(() => { if (t.isConnected && !t.disabled) { t.classList.remove("armed"); t.innerHTML = ic; } }, 4000);
     return;
   }
-  if (t.dataset.cfm || t.dataset.uncfm || t.dataset.del || t.dataset.restore || t.dataset.rsv || t.dataset.unrsv) {
+  if (t.dataset.cfm || t.dataset.uncfm || t.dataset.del || t.dataset.hide || t.dataset.unhide || t.dataset.restore || t.dataset.rsv || t.dataset.unrsv) {
     (t.closest(".cfm-row, .gone-row, tr") || t).querySelectorAll("button").forEach((b) => { b.disabled = true; });
     t.disabled = true;
     try {
       if (t.dataset.cfm) await SUPA.confirm(t.dataset.ev, t.dataset.cfm);
       else if (t.dataset.uncfm) await SUPA.unconfirm(t.dataset.uncfm);
       else if (t.dataset.del) await SUPA.dismiss(t.dataset.del);
+      else if (t.dataset.hide) await SUPA.hide(t.dataset.hide);
+      else if (t.dataset.unhide) await SUPA.unhide(t.dataset.unhide);
       else if (t.dataset.rsv) await SUPA.resolve(...t.dataset.rsv.split("|"), (t.closest("tr").querySelector(".rnote") || {}).value);
       else if (t.dataset.unrsv) await SUPA.unresolve(t.dataset.unrsv.split(";").map((r) => r.split(",")));
       else await SUPA.restore(t.dataset.restore);

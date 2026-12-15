@@ -545,6 +545,10 @@ dialog .cov-h b { margin-left: auto; font-weight: 800; }
 
 /* ---------- Nuova disposizione: intervallo in alto, schede in basso su telefono, scorrimento tra i periodi ---------- */
 #view { touch-action: pan-y pinch-zoom; }
+/* durante il gesto: main taglia di lato (clip non crea uno scorrimento, la pagina non si allarga ne' si scentra) */
+main.sw-on { position: relative; overflow-x: hidden; overflow-x: clip; }
+.sw-peek { position: absolute; pointer-events: none; will-change: transform; }
+.sw-pp { position: absolute; top: 0; width: 100%; height: 100%; overflow: hidden; }
 .navrange { display: none; }
 .util.oggi { border: 1px solid #fff; padding: 4px 10px; font: 600 12px var(--font); letter-spacing: .1em; text-transform: uppercase; justify-self: end; }
 .util.oggi:hover { text-decoration: none; background: #fff2; }
@@ -991,6 +995,53 @@ button.cov-ck:hover { background: color-mix(in srgb, var(--ink) 6%, var(--panel)
   .ib-tab[aria-pressed="true"] { flex: 1 1 auto; }
 }
 
+/* «Chiedi aiuto»: colore dedicato (arancio acceso), bordo e outline, niente ombre */
+:root { --hp: #c2410c; }
+:root[data-theme="dark"] { --hp: #ff8a4c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --hp: #ff8a4c; } }
+.ib-help { border: 2px solid var(--hp); border-left-width: 8px; background: color-mix(in srgb, var(--hp) 12%, var(--panel)); padding: 10px 12px; margin-bottom: 10px; max-width: 760px; }
+.ib-hq { display: flex; align-items: center; gap: 10px; color: var(--hp); }
+.ib-hw { display: grid; color: var(--ink); } .ib-hw b { font-weight: 800; } .ib-hw small { color: var(--dim); }
+.ib-ha { display: flex; gap: 8px; margin-top: 10px; }
+.ib-ha .cfm { flex: 1; justify-content: center; }
+.ib-ha .help-yes { background: var(--hp); border-color: var(--hp); color: #fff; }
+.cov-help { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.cov-help .fm-l { color: var(--hp); display: inline-flex; align-items: center; gap: 6px; }
+.help-ask { border-color: var(--hp); color: var(--hp); }
+.help-sent { outline: 1px solid var(--hp); }
+
+/* «Da risolvere» in cima all'InBox */
+.ib-todo { border: 2px solid var(--hp); border-top-width: 6px; background: color-mix(in srgb, var(--hp) 8%, var(--panel)); margin-bottom: 12px; max-width: 760px; }
+.ib-th { display: flex; align-items: center; gap: 8px; padding: 8px 12px; color: var(--hp); font: 800 15px var(--font); }
+.ib-th em { font-style: normal; background: var(--hp); color: #fff; padding: 0 7px; font-size: 13px; }
+.ib-td { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-top: 1px solid color-mix(in srgb, var(--hp) 35%, transparent); }
+.ib-td .ib-tc { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Nome intero al posto delle iniziali (InBox, conflitti, archivio) */
+.who.full { width: auto; padding: 0 7px; font-size: 12px; font-weight: 700; white-space: nowrap; margin-left: auto; }
+.cfm .who.full, .cfm-ok .who.full, .gone-row .who.full { margin-left: 0; }
+.ib-row .who.full { align-self: center; flex: none; }
+.ib-row:has(> .who.full) { grid-template-columns: 92px 14px 1fr auto; }
+@media (max-width: 700px) { .ib-row:has(> .who.full) { grid-template-columns: 70px 12px 1fr auto; } }
+
+/* Postazioni Home/Ufficio sopra il giorno */
+.wl { display: flex; gap: 3px; margin-top: 4px; flex-wrap: wrap; }
+.wlc { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px; background: var(--o); color: #fff; font: 800 10px var(--font); font-style: normal; }
+.wlc svg { width: 11px; height: 11px; }
+:root[data-theme="dark"] .wlc { color: #000; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .wlc { color: #000; } }
+:root .wlc.o-c { color: #000; }
+
+.gh[data-wod] { cursor: pointer; }
+.gh[data-wod]:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+
+/* Fasce di lavoro: piu' fasce per giorno, settimane A/B */
+.fm-par { display: inline-flex; }
+.fm-par button { border: 1px solid var(--ink); background: none; color: var(--ink); font: 700 11px var(--font); padding: 4px 6px; margin-left: -1px; cursor: pointer; }
+.fm-par button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.fm-addfascia { display: inline-flex; align-items: center; gap: 4px; }
+.fm-parfrom { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--dim); }
+.fm-parb { font-style: normal; font: 800 10px var(--font); border: 1px solid currentColor; padding: 0 3px; margin-left: 4px; }
 /* «Non ci sono» */
 .cov-step { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cfm.step-out { border-color: var(--red); color: var(--red); }

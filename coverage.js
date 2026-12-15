@@ -25,8 +25,14 @@
 // accompagna che si sovrappone alla finestra. Le proposte «?» non sono un impegno e gli eventi di tutto il giorno non
 // dicono l'orario: non lo rendono occupato, ma il turno diventa «da confermare».
 // - Orario di lavoro (member_work_hours, 0019) e periodi di non disponibilita' (member_unavailability, 0019) di un
-// componente: occupano come un impegno se si sovrappongono alla finestra («Francesco è al lavoro 09:00-17:00»). Con
+// componente: occupano come un impegno se si sovrappongono alla finestra («Francesco è al lavoro 09:00-17:00»). Orario
+// spezzato = piu' fasce lo stesso giorno: nella pausa e' libero; fasce che si toccano (12:00) non occupano la finestra
+// che finisce o inizia proprio li'; le motivazioni sono in ordine di orario qualunque sia l'ordine d'ingresso. Con
 // «Ci sono io» restano conflitto gestito, accorciati all'ora di uscita. Campi assenti = nessuna fascia, nessun periodo.
+// Settimane alternate (0024): una fascia con parita' A o B vale solo nei giorni la cui settimana (lunedi'-domenica,
+// data locale della famiglia) ha quella parita': settimane contate a 7 giorni dal lunedi' di parityFrom, pari = A,
+// dispari = B (anche prima di quella data; niente numero ISO: cambio d'anno e settimana 53 non rompono l'alternanza).
+// Senza parita' = ogni settimana; parita' senza data valida = ogni settimana (prudente: non libera nessuno).
 // Orario di un solo giorno (member_work_overrides, 0020): sostituisce le fasce standard di quella data (nessuna =
 // libero; altrimenti «Francesco è al lavoro 14:00-18:00 (orario del giorno)»); non tocca periodi ed eventi.
 // - Figura di supporto (senza calendario): libera se la finestra sta dentro una sua fascia di disponibilita'.
@@ -38,8 +44,10 @@
 // ha una proposta o un evento di tutto il giorno: da confermare), forced («Ci sono io»), uncovered (nessuno libero, o
 // nessuna auto).
 
-/** Fascia ricorrente di lavoro (member_work_hours, 0019): in quei giorni e in quell'ora la persona NON e' disponibile. */
-                                                                                                   // "HH:MM" locali
+/** Fascia ricorrente di lavoro (member_work_hours, 0019): in quei giorni e in quell'ora la persona NON e' disponibile.
+ * Settimane alternate (0024, facoltative): weekParity "A" o "B" = solo nelle settimane A o B, contate da parityFrom
+ * ("YYYY-MM-DD", lunedi' della prima settimana A); assenti o nulle = ogni settimana. */
+
 /** Orario di lavoro di un solo giorno (member_work_overrides, 0020): SOSTITUISCE le fasce standard di quel giorno;
  * starts/ends nulli = libero tutto il giorno (nessuna fascia), altrimenti la sola fascia starts-ends. */
 
@@ -98,6 +106,24 @@ function addDays(date, n) {
 function weekdayIso(date) {
   const [y, m, d] = date.split("-").map(Number);
   return ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7) + 1;
+}
+/** Parita' ("A" o "B") della settimana (lunedi'-domenica) del giorno `date`, con la prima settimana A che contiene
+ * `firstA` (di norma il suo lunedi'); null se `firstA` manca o non e' una data. */
+function weekParityOf(date, firstA) {
+  if (!firstA || !/^\d{4}-\d{2}-\d{2}/.test(String(firstA))) return null;
+  const monday = (x) => {
+    const [y, m, d] = x.slice(0, 10).split("-").map(Number);
+    return Math.round(Date.UTC(y, m - 1, d) / 86_400_000) - (weekdayIso(x.slice(0, 10)) - 1);
+  };
+  const weeks = Math.round((monday(String(date)) - monday(String(firstA))) / 7);
+  return weeks % 2 === 0 ? "A" : "B";
+}
+/** La fascia vale nella settimana di `date`? Senza parita' (o con un valore che non e' A/B, o senza data) sempre. */
+function inParityWeek(w, date) {
+  const want = w.weekParity === "A" || w.weekParity === "B" ? w.weekParity : null;
+  if (!want) return true;
+  const got = weekParityOf(date, w.parityFrom);
+  return got === null || got === want;
 }
 function hm(t) {
   const [h, m] = String(t).split(":").map(Number);
@@ -196,8 +222,10 @@ function blocksOf(input, who, o) {
     const hours = ov
       ? (ov.starts && ov.ends ? [{ weekdays: [wd], starts: ov.starts, ends: ov.ends, label: COVERAGE_TEXT.dayHours }] : [])
       : (m && m.workHours) || [];
-    for (const w of hours) {
-      if (!w.weekdays.includes(wd)) continue;
+    // orari spezzati (piu' fasce lo stesso giorno, es. 08:00-12:00 e 14:00-18:00): ognuna occupa solo la sua ora, nella
+    // pausa la persona e' libera; in ordine di orario, cosi' le motivazioni non dipendono dall'ordine delle righe nel db
+    for (const w of [...hours].sort((a, b) => hm(a.starts) - hm(b.starts) || hm(a.ends) - hm(b.ends))) {
+      if (!w.weekdays.includes(wd) || !inParityWeek(w, date)) continue; // settimane alternate (0024)
       const start = at(date, w.starts), end = at(date, w.ends);
       if (overlaps(start, end, o.from, o.to)) out.push({ start, end, reason: { code: "work", who, title: w.label || "", from: new Date(start).toISOString(), to: new Date(end).toISOString() } });
     }
@@ -430,5 +458,5 @@ function describe(r, n) {
   };
   return t.replace(/\{(\w+)\}/g, (_, k) => vals[k] ?? "");
 }
-root.COVERAGE = { wallToMs, localDate, addDays, weekdayIso, isProposalTitle, whoKey, whoFromKey, computeCoverage, possibleSubstitutes, COVERAGE_TEXT, shortTime, hhmm, whoName, slotName, describe };
+root.COVERAGE = { wallToMs, localDate, addDays, weekdayIso, weekParityOf, isProposalTitle, whoKey, whoFromKey, computeCoverage, possibleSubstitutes, COVERAGE_TEXT, shortTime, hhmm, whoName, slotName, describe };
 })(typeof window !== "undefined" ? window : globalThis);

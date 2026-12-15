@@ -170,6 +170,26 @@ async function loadDismissals() {
 }
 const dismissed = (D, e) => D.ids.has(e.id) || (!!e.ical_uid && D.keys.has(e.ical_uid + "|" + Date.parse(e.starts_at)));
 
+/* ---- eventi nascosti solo dalla MIA vista (tabella event_hides, 0023): ognuno vede e scrive solo i propri ----
+   Un evento nascosto sparisce dalla settimana e dai conflitti di chi l'ha nascosto; per gli altri e per il server non cambia nulla.
+   Stessa chiave delle eliminazioni (ical_uid + inizio) per le copie su piu' calendari. Senza la migrazione: lista vuota, ids = null. */
+async function loadHides() {
+  try {
+    const { data, error } = await sb.from("event_hides").select("event_id,created_at,events(ical_uid,title,location,starts_at,ends_at,all_day,calendars(owner_member_id))");
+    if (error || !data) return { ids: new Set(), keys: new Set(), list: [], on: false };
+    const people = await loadPeople(), ids = new Set(), keys = new Set(), list = [];
+    for (const h of data) {
+      ids.add(h.event_id);
+      const e = h.events; if (!e) continue;
+      if (e.ical_uid) keys.add(e.ical_uid + "|" + Date.parse(e.starts_at));
+      list.push({ eventId: h.event_id, owner: people[e.calendars?.owner_member_id] || "casa", title: e.title, location: e.location || "", allDay: e.all_day, s: Date.parse(e.starts_at), e: Date.parse(e.ends_at) });
+    }
+    list.sort((a, b) => a.s - b.s);
+    return { ids, keys, list, on: true };
+  } catch { return { ids: new Set(), keys: new Set(), list: [], on: false }; }
+}
+const hiddenBy = (H, e) => H.ids.has(e.id) || (!!e.ical_uid && H.keys.has(e.ical_uid + "|" + Date.parse(e.starts_at)));
+
 /* ---- conflitti risolti nell'app (tabella conflict_resolutions): nessuna scrittura su Google ----
    Una coppia gestita non conta piu' come conflitto (resta visibile come "gestito"). La chiave di un evento non dipende
    dalla copia (stesso ical_uid e stesso inizio = stesso evento), cosi' la risoluzione vale per tutte le copie. */
@@ -195,9 +215,9 @@ async function fetchEvents(first, n) {
   const people = await loadPeople();
   const [y, m, d] = ymd(first), [y2, m2, d2] = ymd(addDays(first, n));
   const from = new Date(romeToMs(y, m, d)).toISOString(), to = new Date(romeToMs(y2, m2, d2)).toISOString();
-  const [{ data, error }, C, D] = await Promise.all([sb.from("events")
+  const [{ data, error }, C, D, H] = await Promise.all([sb.from("events")
     .select("id,ical_uid,title,location,starts_at,ends_at,all_day,calendars(owner_member_id)")
-    .eq("status", "confirmed").lt("starts_at", to).gt("ends_at", from).order("starts_at").limit(2000), loadConfirmations(), loadDismissals()]);
+    .eq("status", "confirmed").lt("starts_at", to).gt("ends_at", from).order("starts_at").limit(2000), loadConfirmations(), loadDismissals(), loadHides()]);
   if (error) throw new Error(error.message);
   const seen = new Set(), out = [];
   for (const e of data) {
@@ -208,7 +228,7 @@ async function fetchEvents(first, n) {
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({ id: e.id, k: evKey(e), owner, ownerId: cf ? cf.ownerId : e.calendars?.owner_member_id || null, proposal: isQ(title), confirmed: cf ? { eventId: cf.eventId, by: cf.by } : null,
-      title, location: e.location || "", allDay: e.all_day, s: Date.parse(e.starts_at), e: Date.parse(e.ends_at) });
+      title, location: e.location || "", allDay: e.all_day, s: Date.parse(e.starts_at), e: Date.parse(e.ends_at), hidden: hiddenBy(H, e) });
   }
   return out;
 }
@@ -227,19 +247,32 @@ function clashFor(events, day) {
 const covEvents = (events) => events.map((e) => ({ id: e.id, title: e.title, start: new Date(e.s).toISOString(), end: new Date(e.e).toISOString(),
   allDay: e.allDay, status: "confirmed", people: e.ownerId ? [{ memberId: e.ownerId, role: "participant" }] : [] }));
 
+/** Postazioni di lavoro (casa/ufficio, da Google): per giorno e persona. Se la tabella non c'e' o non e' leggibile: niente. */
+async function loadWorkLocs(first, n) {
+  try {
+    const people = await loadPeople(), [y, m, d] = ymd(first), [y2, m2, d2] = ymd(addDays(first, n));
+    const { data, error } = await sb.from("work_locations").select("member_id,kind,label,starts_at,ends_at")
+      .lt("starts_at", new Date(romeToMs(y2, m2, d2)).toISOString()).gt("ends_at", new Date(romeToMs(y, m, d)).toISOString()).limit(500);
+    if (error || !data) return [];
+    return data.filter((r) => people[r.member_id]).map((r) => ({ owner: people[r.member_id], kind: r.kind, s: Date.parse(r.starts_at), e: Date.parse(r.ends_at) }));
+  } catch { return []; }
+}
+
 async function daysPayload(first, n) {
   // un giorno in piu' per parte: i turni a cavallo della mezzanotte guardano anche il giorno accanto
-  const [events, resolved] = await Promise.all([fetchEvents(addDays(first, -1), n + 2), loadResolutions().catch(() => ({}))]), today = todayRome(), days = [];
+  const [events, resolved, locs] = await Promise.all([fetchEvents(addDays(first, -1), n + 2), loadResolutions().catch(() => ({})), loadWorkLocs(first, n)]), today = todayRome(), days = [];
+  const shown = events.filter((e) => !e.hidden); // nascosti: fuori da vista e conflitti miei, ma restano nel motore di copertura (e' della famiglia)
   for (let i = 0; i < n; i++) {
     const day = addDays(first, i), [y, m, d] = ymd(day);
     const t0 = romeToMs(y, m, d), t1 = romeToMs(...ymd(addDays(day, 1)).slice(0, 3));
-    const todays = events.filter((e) => e.s < t1 && e.e > t0);
+    const todays = shown.filter((e) => e.s < t1 && e.e > t0);
     days.push({
       date: day,
       weekday: new Date(day + "T12:00").toLocaleDateString("it-IT", { weekday: "long" }),
       today: day === today,
       places: [],
-      clash: clashFor(events, day),
+      wl: [...new Map(locs.filter((l) => l.s < t1 && l.e > t0 && ["home", "office"].includes(l.kind)).map((l) => [l.owner + "|" + l.kind, { owner: l.owner, kind: l.kind }])).values()],
+      clash: clashFor(shown, day),
       events: todays.map((e) => e.allDay
         ? { id: e.id, k: e.k, owner: e.owner, proposal: e.proposal, confirmed: e.confirmed, time: "Tutto il giorno", title: e.title, location: e.location, allDay: true }
         : { id: e.id, k: e.k, owner: e.owner, proposal: e.proposal, confirmed: e.confirmed, time: `${hhmm(e.s)}-${hhmm(e.e)}`, title: e.title, location: e.location, allDay: false,
@@ -355,6 +388,24 @@ SUPA.dismissedList = async () => {
   if (!SUPA.session) return [];
   return (await loadDismissals()).list.map((x) => ({ ...x, date: new Date(x.s).toLocaleDateString("sv-SE", { timeZone: TZ }),
     time: x.allDay ? "Tutto il giorno" : `${hhmm(x.s)}-${hhmm(x.e)}` }));
+};
+/** Nascondi solo dalla mia vista (0023): ognuno, anche i ragazzi. Ripristina = togli la mia riga. */
+SUPA.hide = async (eventId) => {
+  await SUPA.ready;
+  const { error } = await sb.from("event_hides").insert({ event_id: eventId });
+  if (error) throw new Error(error.message);
+};
+SUPA.unhide = async (eventId) => {
+  await SUPA.ready;
+  const { error } = await sb.from("event_hides").delete().eq("event_id", eventId);
+  if (error) throw new Error(error.message);
+};
+/** Eventi nascosti da me, o null se la migrazione non c'e'. */
+SUPA.hiddenList = async () => {
+  await SUPA.ready;
+  if (!SUPA.session) return null;
+  const H = await loadHides();
+  return H.on ? H.list.map((x) => ({ ...x, date: new Date(x.s).toLocaleDateString("sv-SE", { timeZone: TZ }), time: x.allDay ? "Tutto il giorno" : `${hhmm(x.s)}-${hhmm(x.e)}` })) : null;
 };
 SUPA.canConfirm = async () => {
   await SUPA.ready;
