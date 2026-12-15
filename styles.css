@@ -567,7 +567,7 @@ main.sw-on { position: relative; overflow-x: hidden; overflow-x: clip; }
   .navrange { display: block; font: 800 20px/1 var(--font); letter-spacing: .06em; text-transform: uppercase; padding: 16px 0; }
   .util.oggi { margin-right: 44px; }
   /* schede in basso, a portata di pollice */
-  .schede { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; background: var(--panel); color: var(--ink); border-top: 1px solid var(--ink); padding-bottom: env(safe-area-inset-bottom); }
+  .schede { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; background: var(--panel); color: var(--ink); border-top: 1px solid var(--ink); padding-bottom: env(safe-area-inset-bottom); }
   .schede > button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 56px; padding: 8px 0 7px; color: var(--dim); font: 500 11px/1 var(--font); text-decoration: none; }
   .schede > button:hover { text-decoration: none; }
   .schede > button .ti { display: block; }
@@ -577,6 +577,9 @@ main.sw-on { position: relative; overflow-x: hidden; overflow-x: clip; }
   /* l'icona del profilo resta in alto a destra, nella barra nera */
   .schede .menu-wrap { position: fixed; top: calc(env(safe-area-inset-top) + 10px); right: 12px; z-index: 12; margin: 0; }
   .schede .icona { color: #fff; }
+  /* fumetto del feedback: quinta scheda in basso, come le altre */
+  .schede > .fbk-btn { width: auto; height: auto; min-height: 56px; color: var(--dim); }
+  .schede > .fbk-btn:hover { background: none; }
   .menu { top: auto; bottom: 72px; }
   main { padding-bottom: 96px; }
 }
