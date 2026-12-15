@@ -655,7 +655,14 @@
         { k: "location", type: "text", label: "Dove", value: r ? r.location : "", max: 120 }];
       openForm(r ? r.title : "Routine", IC.routine, spec, async (v) => {
         const row = { child_id: v.child, title: v.title, weekdays: v.days, starts: v.starts, ends: v.ends, location: v.location };
-        if (r) return api().upd("routines", r.id, row);
+        if (r) {
+          // i turni nati da questa routine seguono il nuovo orario (solo quelli che avevano l'ora della routine: un'ora scelta a mano resta)
+          const oldAt = String(routineAt(r)).slice(0, 5), newAt = String(routineAt({ ...r, ...row })).slice(0, 5);
+          const linked = oldAt === newAt ? [] : same(F.d, r).filter((z) => String(z.at).slice(0, 5) === oldAt);
+          await api().upd("routines", r.id, row);
+          for (const z of linked) await api().upd("critical_slots", z.id, { at: newAt, routine_id: r.id });
+          return;
+        }
         await api().ins("routines", { ...row, family_id: fam() });
       }, r ? () => api().del("routines", r.id) : null,
       (v) => need(v.child, "Figlio?") || need(v.title, "Attività?") || need(v.days.length, "Giorni?") || need(v.starts && v.ends && v.ends > v.starts, "Orario?"));
