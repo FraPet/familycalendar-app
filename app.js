@@ -188,7 +188,7 @@ function covListHtml(list) {
 
 /** Scala delle ore, ripetuta su ogni giorno: 7, 9, 12, 16, 22 (le ore critiche in grassetto). */
 const axisHtml = () => `<div class="axis" aria-hidden="true">${[7, 9, 12, 16, 22].map((h) => `<span style="left:${pct(h * 60)}%">${h}</span>`).join("")}</div>`;
-const legendHtml = () => `<div class="legend" aria-label="Colori">${[["f", "francesco"], ["a", "alice"], ["c", "casa"]].map(([k, o]) => `<span class="lg lg-${k}"><i class="sw ${k}"></i>${esc(NAME[o])}</span>`).join("")}<span class="lg lg-prop"><i class="sw prop"></i>Proposta</span><span class="lg lg-cnf"><i class="sw cnf"></i>Conflitto</span><span class="lg lg-wk"><i class="sw wk"></i>Lavoro</span><span class="lg lg-aw">${SUITCASE}Fuori</span></div>`;
+const legendHtml = () => `<div class="legend" aria-label="Colori">${[["f", "francesco"], ["a", "alice"], ["c", "casa"]].map(([k, o]) => `<span class="lg lg-${k}"><i class="sw ${k}"></i>${esc(NAME[o])}</span>`).join("")}<span class="lg lg-prop"><i class="sw prop"></i>Proposta</span><span class="lg lg-cnf"><i class="sw cnf"></i>Conflitto</span></div>`;
 
 function dayCard(day, cov) {
   const d = new Date(day.date + "T12:00");
