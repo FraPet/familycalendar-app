@@ -963,10 +963,9 @@ button.cov-ck:hover { background: color-mix(in srgb, var(--ink) 6%, var(--panel)
 .cov-kid .fm-who { writing-mode: horizontal-tb; transform: none; height: auto; align-self: auto; width: auto; min-width: 0; max-width: 100%; padding: 2px 6px; border-right: 0; border-left: 4px solid var(--o); font: 700 11px var(--font); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* il giorno di oggi (nome e numero) e' riquadrato in rosso, come la linea dell'ora */
-.gh.today { border: 2px solid var(--red); border-left-width: 2px; margin-left: 1px; padding: 6px 8px 4px; }
-.gh.today span, .gh.today b { color: var(--red); }
+/* oggi: data in negativo (il riquadro colorato ora dice lo stato del giorno) */
+.gh.today b { background: var(--ink); color: var(--bg); padding: 0 4px; }
 .gh.today::after { display: none; }
-.gh.today { margin-top: 6px; margin-bottom: 4px; }
 .gh { justify-content: center; }
 .cov-kid { align-items: center; padding: 0 4px 0 0; }
 .gsep { grid-column: 1 / -1; height: 0; border-top: 1px solid var(--ink); }
@@ -974,7 +973,7 @@ button.cov-ck:hover { background: color-mix(in srgb, var(--ink) 6%, var(--panel)
 .cov-kid .fm-who { font: 700 14px/1.2 var(--font); letter-spacing: 0; text-transform: none; padding: 4px 8px 4px 8px; border-left-width: 5px; }
 /* intestazioni dei giorni piu' arieose */
 .gh { padding: 14px 12px 12px; }
-.gh.today { padding: 12px 12px 10px; margin-top: 8px; margin-bottom: 6px; }
+
 /* stato dei turni: verde acceso per tutto cio' che e' a posto (coperto e «Ci sono io»), cosi' a colpo d'occhio non ci sono gialli o rossi */
 :root { --ok: #16a34a; }
 :root[data-theme="dark"] { --ok: #3ddc84; }
@@ -1083,3 +1082,24 @@ a.evx:hover span { text-decoration: underline; }
 .fm-q { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; margin: 6px 0 10px; border: 1px solid var(--line); border-left: 4px solid var(--ink); font-weight: 600; }
 /* turno scoperto sull'ora: sfondo pieno, altrimenti il titolo dell'evento sotto si legge attraverso il chip */
 .covpin .cov.s-uncovered { background: var(--panel); }
+/* turni sull'ora come linguetta nella corsia stretta a destra (26px): solo colore e simbolo, il dettaglio al tocco */
+.covpin.slim .cov { right: 0; width: 24px; height: 22px; padding: 0; justify-content: center; border-left-width: 1px; gap: 0; }
+.covpin.slim .cov > * { display: none !important; }
+.covpin.slim .cov::after { font: 800 13px/1 var(--font); color: var(--ink); }
+.covpin.slim .cov.s-covered::after, .covpin.slim .cov.s-substitute::after { content: "✓"; }
+.covpin.slim .cov.s-tentative::after { content: "?"; }
+.covpin.slim .cov.s-uncovered::after { content: "✕"; color: var(--red); }
+.covpin.slim .cov.s-forced::after { content: "!"; }
+.covpin.slim .cov.s-covered, .covpin.slim .cov.s-substitute, .covpin.slim .cov.s-forced { background: color-mix(in srgb, var(--st) 30%, var(--panel)); }
+a.mrow { text-decoration: none; cursor: pointer; } a.mrow:hover { background: var(--soft); }
+
+/* stato del giorno: il riquadro e' solo di OGGI (verde ok, giallo da confermare, rosso conflitto);
+   gli altri giorni hanno solo il triangolino nell'angolo (giallo «?», rosso «!»). Stesso bordo per tutti: nessun salto di misura. */
+.gh.today.st-ok, .gh.today.st-warn, .gh.today.st-bad { outline: 3px solid var(--stc); outline-offset: -3px; }
+.gh.today.st-ok { --stc: var(--ok, #1f9d3a); } .gh.today.st-warn { --stc: var(--gold); } .gh.today.st-bad { --stc: var(--red); }
+.gh-n { display: flex; align-items: center; gap: 5px; }
+.gh-alert { display: inline-flex; line-height: 0; flex: none; }
+.gh-alert svg { display: block; }
+/* numero di oggi: sfondo del colore dello stato del giorno */
+.gh.today.st-ok b, .gh.today.st-warn b, .gh.today.st-bad b { background: var(--stc); color: #fff; }
+.gh.today.st-warn b { color: #151515; }

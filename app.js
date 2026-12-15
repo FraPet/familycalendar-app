@@ -331,7 +331,12 @@ function gridWeek(w, cov) {
   const nowMin = (() => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); })();
   const heads = w.days.map((day) => {
     const d = new Date(day.date + "T12:00");
-    return `<div class="gh${day.today ? " today" : ""}"${window.FAM && FAM.canEditDay && FAM.canEditDay() ? ` data-wod="${day.date}"` : ""}><span>${d.toLocaleDateString("it-IT", { weekday: "short" })}</span><b>${d.getDate()}</b>${wlHtml(day)}</div>`;
+    // stato del giorno (da oggi in poi): rosso = conflitto o turno scoperto, giallo = da confermare (proposte, turni incerti), verde = tutto ok
+    const occ = (cov && cov[day.date]) || [], todayIso = new Date().toLocaleDateString("sv-SE");
+    const st = day.date < todayIso ? "" : day.events.some((e) => e._conf) || occ.some((o) => o.status === "uncovered") ? "bad"
+      : day.events.some((e) => isProposal(e) && !e.confirmed) || occ.some((o) => o.status === "tentative") ? "warn" : day.today ? "ok" : ""; // verde solo oggi
+    const stTip = { bad: "Conflitto o turno scoperto", warn: "Qualcosa da confermare", ok: "Tutto a posto" }[st] || "";
+    return `<div class="gh${day.today ? " today" : ""}${st ? " st-" + st : ""}"${stTip ? ` title="${stTip}"` : ""}${window.FAM && FAM.canEditDay && FAM.canEditDay() ? ` data-wod="${day.date}"` : ""}><span>${d.toLocaleDateString("it-IT", { weekday: "short" })}</span><div class="gh-n"><b>${d.getDate()}</b>${st === "bad" ? '<i class="gh-alert" aria-label="Conflitto"><svg viewBox="0 0 20 18" width="20" height="18" aria-hidden="true"><path d="M10 1L19.5 17.5H0.5Z" style="fill:var(--red)"/><path d="M10 6.5V12" stroke="#fff" stroke-width="2.4" fill="none"/><rect x="8.8" y="13.6" width="2.4" height="2.4" fill="#fff"/></svg></i>' : st === "warn" ? '<i class="gh-alert" aria-label="Da confermare"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><rect x="1.5" y="1.5" width="17" height="17" style="fill:var(--panel);stroke:var(--gold)" stroke-width="3" stroke-dasharray="3.4 2.2"/><path d="M7.4 8a2.6 2.6 0 1 1 3.7 2.4c-.8.4-1.1 1-1.1 1.8v.6" style="stroke:var(--ink)" stroke-width="2.3" fill="none" stroke-linecap="square"/><rect x="8.85" y="14" width="2.3" height="2.3" style="fill:var(--ink)"/></svg></i>' : ""}</div>${wlHtml(day)}</div>`;
   }).join("");
   // Riga «tutto il giorno»: un impegno di piu' giorni e' UNA barra che attraversa le colonne (titolo una volta sola); fuori casa come barra con la valigia.
   const grp = new Map(), addG = (key, i, item) => { if (!grp.has(key)) grp.set(key, { item, days: [] }); grp.get(key).days.push(i); };
@@ -356,6 +361,8 @@ function gridWeek(w, cov) {
   const covRow = cov && kids.length ? kids.map((kid, ki) => `<div class="gcorner cov-l cov-kid${ki === kids.length - 1 ? " last" : ""}" title="${esc(CT().title)}">${FAM.who({ type: "member", id: kid }, false, true)}</div>${w.days.map((day) => `<div class="gcov${ki === kids.length - 1 ? " last" : ""}">${top(day).filter((o) => o.childId === kid).map((o) => covChip(o, " nokid")).join("")}</div>`).join("")}`).join("") : "";
   const gutter = `<div class="gut" style="height:${(22 - 7) * H}px">${hours.map((h) => `<span style="top:${(h - 7) * H}px">${h}:00</span>`).join("")}</div>`;
   const cols = w.days.map((day) => {
+    // turni sull'ora: corsia stretta a destra (26px) riservata alle linguette, gli eventi si restringono e non vengono coperti
+    const lane = cov && covMode() === "time" && (cov[day.date] || []).some(covInRange) ? 26 : 0;
     const laid = layoutDay(day.events);
     state.laid[day.date] = laid;
     const evs = laid.map((e, i) => {
@@ -367,10 +374,10 @@ function gridWeek(w, cov) {
         const stripes = e.items.map((c) => `<i class="o-${OWN[c.owner]}"></i>`).join("");
         const head = `<button class="gh2" data-grp="${gid}" aria-expanded="${open}"><span class="stripes">${stripes}</span><b>${e.items.length} eventi</b><small>${span}</small><em>${open ? "−" : "+"}</em></button>`;
         const rows = open ? `<div class="fan${w.days.indexOf(day) === w.days.length - 1 ? " fl" : ""}">` + e.items.map((c, j) => `<button class="gi o-${OWN[c.owner]}${isProposal(c) ? " prop" : ""}${mark(c)}" data-d="${day.date}" data-i="${i}" data-j="${j}"><b>${c.confirmed ? CHECK_S : ""}${esc(c.title)}</b><small>${esc(c.time)}</small></button>`).join("") + "</div>" : "";
-        return `<div class="gev grp${open ? " open" : ""}${e.items.some((c) => c._conf) ? " cnfg" : ""}" style="top:${top}px;height:${h}px;left:1px;width:calc(100% - 3px)">${head}${rows}</div>`;
+        return `<div class="gev grp${open ? " open" : ""}${e.items.some((c) => c._conf) ? " cnfg" : ""}" style="top:${top}px;height:${h}px;left:1px;width:calc(100% - ${lane + 3}px)">${head}${rows}</div>`;
       }
       const ov = (e._ov || []).map(([a, z]) => `<u class="ov" style="top:${((a - e.s) / 60) * H}px;height:${((z - a) / 60) * H}px"></u>`).join("");
-      return `<button class="gev o-${OWN[e.owner]}${isProposal(e) ? " prop" : ""}${mark(e)}"${e._note ? ` title="${esc(e._note)}"` : ""} data-d="${day.date}" data-i="${i}" style="top:${top}px;height:${h}px;z-index:${e.e - e.s < 90 ? 4 : e.e - e.s < 240 ? 3 : 2};left:calc(${(e.col / e.n) * 100}% + 1px);width:calc(${100 / e.n}% - 3px)"><b>${e.confirmed ? CHECK_S : ""}${esc(e.title)}</b><small>${esc(e.time)}</small>${ov}</button>`;
+      return `<button class="gev o-${OWN[e.owner]}${isProposal(e) ? " prop" : ""}${mark(e)}"${e._note ? ` title="${esc(e._note)}"` : ""} data-d="${day.date}" data-i="${i}" style="top:${top}px;height:${h}px;z-index:${e.e - e.s < 90 ? 4 : e.e - e.s < 240 ? 3 : 2};left:calc(${e.col / e.n} * (100% - ${lane}px) + 1px);width:calc((100% - ${lane}px) / ${e.n} - 3px)"><b>${e.confirmed ? CHECK_S : ""}${esc(e.title)}</b><small>${esc(e.time)}</small>${ov}</button>`;
     }).join("");
     // Linea dell'ora corrente come in Google Calendar: marcata con il pallino sul giorno di oggi, sottile sugli altri giorni della settimana.
     const showNow = w.days.some((d) => d.today) && nowMin >= R0 && nowMin <= R1;
@@ -380,7 +387,7 @@ function gridWeek(w, cov) {
     const pins = cov && covMode() === "time" ? (cov[day.date] || []).filter(covInRange).map((o) => {
       const y = ((covMin(o) - R0) / 60) * H, chipTop = Math.max(0, below - y); // il turno parte dalla linea dell’ora, come un evento
       below = y + chipTop + 24;
-      return `<div class="covpin s-${o.status}" style="top:${y}px">${covChip(o, " pin").replace('class="cov ', `style="top:${chipTop}px" class="cov `)}</div>`;
+      return `<div class="covpin slim s-${o.status}" style="top:${y}px">${covChip(o, " pin").replace('class="cov ', `style="top:${chipTop}px" class="cov `)}</div>`;
     }).join("") : "";
     // ombreggiatura: al lavoro = tinta leggera nel colore della persona, fuori = tinta piu' marcata (si nasconde dal pulsante in alto)
     const av = showWork() ? availOn(day.date) : { work: [], away: [] };
@@ -539,15 +546,29 @@ function wireSwipe(host) {
   });
 }
 /* ---------- Programma: vista a tabella dei giorni (dopo Elenco) ---------- */
-/** Postazioni Home/Ufficio per persona sopra il giorno (Google workingLocation). In Anteprima senza dati vere si mostrano esempi; senza dati non compare niente. */
-const WL_DEMO = { francesco: { 1: "office", 2: "home", 3: "office", 4: "home", 5: "office" }, alice: { 1: "home", 2: "office", 3: "home", 4: "office", 5: "home" } };
+/** Postazioni Casa/Ufficio per persona sopra il giorno, impostate nell'app (0029), non piu' da Google:
+ *  prima la postazione scelta per quel giorno (locDays), poi quella della fascia di lavoro del giorno della settimana.
+ *  Un giorno «libero» (variazione senza orario) non ha postazione. */
 const wlOf = (day) => {
-  if (day.wl && day.wl.length) return day.wl;
-  if (localStorage.getItem("famDemoOn") !== "1") return [];
-  const wd = new Date(day.date + "T12:00").getDay();
-  return ["francesco", "alice"].filter((o) => WL_DEMO[o][wd]).map((o) => ({ owner: o, kind: WL_DEMO[o][wd] }));
+  const A = window.FAM && FAM.availability ? FAM.availability() : null;
+  // ripiego: finche' nell'app non c'e' nessuna postazione impostata (0029 non online o mai usata) si mostrano quelle di Google
+  const appSet = !!A && (!!(A.locDays && A.locDays.length) || (A.work || []).some((x) => x.location));
+  if (!appSet) return day.wl || [];
+  const wd = new Date(day.date + "T12:00").getDay() || 7, out = [];
+  for (const [mid, o] of Object.entries(A.key)) {
+    if (!["francesco", "alice"].includes(o) && OWN[o] !== "a" && OWN[o] !== "f") continue;
+    if (state.hideOwner.has(o)) continue;
+    const ld = (A.locDays || []).find((z) => z.member_id === mid && z.on_date === day.date);
+    if (ld) { out.push({ owner: o, kind: ld.location, mid }); continue; }
+    const ov = (A.over || []).find((z) => z.member_id === mid && z.on_date === day.date);
+    if (ov && !ov.starts) continue; // libero quel giorno
+    const w = (A.work || []).find((x) => x.member_id === mid && x.location && (x.weekdays || []).includes(wd)
+      && (!x.week_parity || !window.COVERAGE || ((p) => p === null || p === x.week_parity)(COVERAGE.weekParityOf(day.date, x.parity_from))));
+    if (w) out.push({ owner: o, kind: w.location, mid });
+  }
+  return out;
 };
-const wlHtml = (day) => { const l = wlOf(day); return l.length ? `<div class="wl">${l.map((x) => `<i class="wlc o-${OWN[x.owner] || "c"}" title="${esc((NAME[x.owner] || "") + " · " + (x.kind === "home" ? "Casa" : "Ufficio"))}">${esc(INITIAL[x.owner] || "")}${x.kind === "home" ? IC_HOME : IC_OFFICE}</i>`).join("")}</div>` : ""; };
+const wlHtml = (day) => { const l = wlOf(day); return l.length ? `<div class="wl">${l.map((x) => `<i class="wlc o-${OWN[x.owner] || "c"}"${x.mid && state.canConfirm ? ` data-wo="${x.mid}|${day.date}"` : ""} title="${esc((NAME[x.owner] || "") + " · " + (x.kind === "home" ? "Casa" : "Ufficio"))}">${esc(INITIAL[x.owner] || "")}${x.kind === "home" ? IC_HOME : IC_OFFICE}</i>`).join("")}</div>` : ""; };
 const IC_HOME = SVG('<path d="M4 11l8-7 8 7M6 10v10h12V10"/>', 16), IC_OFFICE = SVG('<path d="M5 20V4h10v16M15 9h4v11M9 8h2M9 12h2M9 16h2M3 20h18"/>', 16), IC_PIN = SVG('<path d="M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>', 16);
 const placeIc = (p) => (/casa/i.test(p) ? IC_HOME : /ufficio/i.test(p) ? IC_OFFICE : IC_PIN);
 /** Turno critico affidato a chi legge (entrata/uscita scuola, sport): riga evidenziata in cima al giorno. */

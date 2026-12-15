@@ -220,8 +220,9 @@ async function fetchEvents(first, n) {
   // campi in piu' di Google (0026: descrizione, link, videochiamata, partecipanti): senza la migrazione si rilegge senza
   const q = (cols) => sb.from("events").select(cols).eq("status", "confirmed").lt("starts_at", to).gt("ends_at", from).order("starts_at").limit(2000);
   const BASE = "id,ical_uid,title,location,starts_at,ends_at,all_day,calendars(owner_member_id,kind)";
-  let [{ data, error }, C, D, H] = await Promise.all([q(SUPA.noDetails ? BASE : BASE + ",description,html_link,conference_url,attendees"), loadConfirmations(), loadDismissals(), loadHides()]);
-  if (error && !SUPA.noDetails && /description|html_link|conference_url|attendees|column/i.test(error.message)) { SUPA.noDetails = true; ({ data, error } = await q(BASE)); }
+  const withDet = !SUPA.noDetails; // deciso PRIMA della richiesta: con richieste in parallelo ognuna riprova da se'
+  let [{ data, error }, C, D, H] = await Promise.all([q(withDet ? BASE + ",description,html_link,conference_url,attendees" : BASE), loadConfirmations(), loadDismissals(), loadHides()]);
+  if (error && withDet && /description|html_link|conference_url|attendees|column/i.test(error.message)) { SUPA.noDetails = true; ({ data, error } = await q(BASE)); }
   if (error) throw new Error(error.message);
   const seen = new Set(), out = [];
   for (const e of data) {
@@ -265,7 +266,7 @@ async function loadWorkLocs(first, n) {
 
 async function daysPayload(first, n) {
   // un giorno in piu' per parte: i turni a cavallo della mezzanotte guardano anche il giorno accanto
-  const [events, resolved, locs] = await Promise.all([fetchEvents(addDays(first, -1), n + 2), loadResolutions().catch(() => ({})), loadWorkLocs(first, n)]), today = todayRome(), days = [];
+  const [events, resolved, locs] = await Promise.all([fetchEvents(addDays(first, -1), n + 2), loadResolutions().catch(() => ({})), loadWorkLocs(first, n) /* solo ripiego finche' le postazioni non si impostano nell'app (0029) */]), today = todayRome(), days = [];
   const shown = events.filter((e) => !e.hidden); // nascosti: fuori da vista e conflitti miei, ma restano nel motore di copertura (e' della famiglia)
   for (let i = 0; i < n; i++) {
     const day = addDays(first, i), [y, m, d] = ymd(day);

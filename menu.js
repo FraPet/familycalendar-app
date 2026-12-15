@@ -8,6 +8,7 @@ const I = {
   moon: ICON('<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'),
   auto: ICON('<circle cx="12" cy="12" r="9"/><path d="M12 3v18" /><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>'),
   book: ICON('<path d="M4 4h7v16H4zM13 4h7v16h-7"/><path d="M6 8h3M15 8h3M6 12h3M15 12h3"/>'),
+  pdf: ICON('<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>'),
   note: ICON('<path d="M4 4h16v12H9l-5 4z"/><path d="M8 8h8M8 12h5"/>'),
   bell: ICON('<path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4z"/><path d="M10 21h4"/>'),
   user: ICON('<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>'),
@@ -58,6 +59,7 @@ function sections() {
     ] },
     { title: "Manuale", rows: [
       `<button class="mrow mact" data-m="manual" role="menuitem"><span class="mic">${I.book}</span><span class="mtx">Manuale<small>Funzioni base in breve</small></span></button>`,
+      `<a class="mrow mact" href="manuale.pdf" target="_blank" rel="noopener" role="menuitem"><span class="mic">${I.pdf}</span><span class="mtx">Manuale completo<small>PDF · 15 pagine</small></span></a>`,
     ] },
   ];
 }
