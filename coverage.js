@@ -260,6 +260,9 @@ function check(input, o, who, override, people, forced) {
       if (override) tentative = true; else busy = true;
     }
   }
+  // un componente scelto per quel giorno (sostituto del giorno) ma occupato in calendario: come per le figure di supporto,
+  // vale «da confermare» e non viene saltato (chi sceglie sa che quell'impegno si sposta); il doppio turno resta escluso sotto
+  if (who.type === "member" && override && !forced && busy) { busy = false; tentative = true; }
   const b = clashWith(people.get(whoKey(who)), o);
   // con «ci sono io» il doppio turno non lo toglie dalla copertura (l'ha deciso lui) ma resta segnalato
   if (b) { reasons.unshift({ code: "double", who, slotId: b.slotId }); if (!forced) busy = true; }

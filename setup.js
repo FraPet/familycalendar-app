@@ -247,6 +247,13 @@
     return `<div class="fm-row"><span class="fm-big">${x(f.name)}</span>${editBtn("family", f.id)}</div>`;
   }
   /** Orario di lavoro (fasce in cui non e' disponibile) e periodi di non disponibilita' di un adulto o ragazzo. */
+  /** «Non ci sono»: finestra del turno come la calcola il motore (ora - tragitto, ora + tragitto), dentro la giornata. */
+  const STEP = "Non ci sono: ";
+  const stepWin = (s) => { const [h, m] = String(s.at).split(":").map(Number), at = h * 60 + m, tr = Math.max(0, +s.travel_minutes || 0);
+    const f = (v) => `${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`; return [f(Math.max(0, at - tr)), f(Math.min(1439, at + Math.max(tr, 1)))]; };
+  const slotKl0 = (s) => (SLOT_KIND[s.kind] || SLOT_KIND.other)[0];
+  const stepRow = (slotId, date) => { const s = F.d && F.d.critical_slots.find((z) => z.id === slotId), me = F.d && F.d.me && F.d.me.member_id; if (!s || !me) return null;
+    const w = stepWin(s); return (F.d.member_unavailability || []).find((u) => u.member_id === me && u.from_date === date && u.to_date === date && String(u.note || "").startsWith(STEP) && t5(u.from_time) === w[0] && t5(u.to_time) === w[1]) || null; };
   const workOf = (mid) => (F.d.member_work_hours || []).filter((w) => w.member_id === mid);
   const awayOf = (mid) => (F.d.member_unavailability || []).filter((u) => u.member_id === mid && u.to_date >= new Date().toLocaleDateString("sv-SE")).sort((a, b) => a.from_date.localeCompare(b.from_date));
   const dm = (iso) => { const [, m, d] = String(iso).split("-"); return `${d}/${m}`; };
@@ -845,7 +852,7 @@
       const hh = (t) => String(t || "").slice(0, 5);
       return {
         demo: F.demo, canSub: isAdult() && (F.demo || d.slot_substitutions !== null), subsOnline: F.demo || d.slot_substitutions !== null,
-        canForce: isAdult() && (F.demo || d.slot_forcings !== null), forceOnline: F.demo || d.slot_forcings !== null, me: d.me ? d.me.member_id : null,
+        canForce: isAdult() && (F.demo || d.slot_forcings !== null), stepOnline: isAdult() && (F.demo || d.member_unavailability !== null), forceOnline: F.demo || d.slot_forcings !== null, me: d.me ? d.me.member_id : null,
         input: {
           timezone: d.timezone || "Europe/Rome",
           members: d.members.map((m) => ({ id: m.id, name: m.name, role: m.role, workHours: (d.member_work_hours || []).filter((w) => w.member_id === m.id).map((w) => ({ weekdays: w.weekdays, starts: hh(w.starts), ends: hh(w.ends), label: w.label || "" })) })),
@@ -867,6 +874,21 @@
     async substitute(slotId, date, who) { await api().setSub(slotId, date, who); await F.reload(); document.dispatchEvent(new Event("fam-changed")); },
     /** «Ci sono io» per un giorno (data = {leavesAt, note} oppure null per annullare). */
     async force(slotId, date, data) { await api().setForce(slotId, date, data); await F.reload(); },
+    /** «Non ci sono» per un giorno: mi segno non disponibile nella finestra del turno (member_unavailability, 0019).
+     *  Il motore passa al successivo della catena o lascia il turno scoperto; notify-run avvisa gli altri adulti. */
+    stepped(slotId, date) { return !!stepRow(slotId, date); },
+    async stepOut(slotId, date, on) {
+      const me = F.d.me.member_id;
+      if (on) {
+        const s = F.d.critical_slots.find((z) => z.id === slotId); if (!s) return;
+        const w = stepWin(s), kid = mem(s.child_id), name = `${slotKl0(s)}${kid ? " " + kid.name : ""} ${t5(s.at)}`;
+        if ((F.d.slot_forcings || []).some((f) => f.slot_id === slotId && f.on_date === date && f.member_id === me && !f.cancelled_at)) await api().setForce(slotId, date, null);
+        await api().ins("member_unavailability", { member_id: me, family_id: fam(), from_date: date, to_date: date, from_time: w[0], to_time: w[1], note: (STEP + name).slice(0, 120) });
+      } else {
+        const r = stepRow(slotId, date); if (r) await api().del("member_unavailability", r.id);
+      }
+      await F.reload(); document.dispatchEvent(new Event("fam-changed"));
+    },
     /** Persona come nel resto della pagina: iniziali sul colore (componente) o con il solo bordo (figura di supporto). */
     who(w, big, full) { if (!w || !F.d) return ""; return w.type === "member" ? whoM(mem(w.id), big, full) : whoS(sup(w.id), big, full); },
     slotIcon: (kind) => (SLOT_KIND[kind] || SLOT_KIND.other)[1],

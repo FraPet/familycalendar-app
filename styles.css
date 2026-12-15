@@ -990,3 +990,7 @@ button.cov-ck:hover { background: color-mix(in srgb, var(--ink) 6%, var(--panel)
   .ib-tab:not([aria-pressed="true"]) span { display: none; }
   .ib-tab[aria-pressed="true"] { flex: 1 1 auto; }
 }
+
+/* «Non ci sono» */
+.cov-step { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cfm.step-out { border-color: var(--red); color: var(--red); }
