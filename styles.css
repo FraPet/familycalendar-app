@@ -567,6 +567,8 @@ main.sw-on { position: relative; overflow-x: hidden; overflow-x: clip; }
   .marchio, #prev, #next { display: none; }
   .navrange { display: block; font: 800 20px/1 var(--font); letter-spacing: .06em; text-transform: uppercase; padding: 16px 0; }
   .util.oggi { margin-right: 44px; }
+  /* pagine diverse dalla Settimana: il titolo non finisce sotto l'ingranaggio (fisso in alto a destra, 40px + 12px) */
+  body[data-tab]:not([data-tab="week"]) .navrange { padding-right: 52px; }
   /* schede in basso, a portata di pollice */
   .schede { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; background: var(--panel); color: var(--ink); border-top: 1px solid var(--ink); padding-bottom: env(safe-area-inset-bottom); }
   .schede > button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 56px; padding: 8px 0 7px; color: var(--dim); font: 500 11px/1 var(--font); text-decoration: none; }
@@ -755,8 +757,6 @@ main.sw-on { position: relative; overflow-x: hidden; overflow-x: clip; }
 .ib-msg.unread .ib-ic { background: var(--k); color: #fff; }
 .ib-msg .ib-day header { background: var(--k); color: #fff; }
 .ib-msg .ib-day.today { outline-color: var(--k); }
-.ib-as { background: var(--soft); border-left: 4px solid var(--k, var(--accent)); }
-.ib-as.s-uncovered, .ib-as.s-tentative { border-left-color: var(--gold); }
 .ib-ai { display: inline-grid; place-items: center; align-self: center; width: 14px; }
 
 /* InBox a due schede: giornate successive / settimana */
@@ -771,13 +771,6 @@ main.sw-on { position: relative; overflow-x: hidden; overflow-x: clip; }
 .ib-head small { color: var(--dim); font-size: 13px; }
 
 /* assegnazioni (turni di chi legge): viola, diverso da domani (arancio), settimana (verde acqua), persone e conflitti */
-:root { --as: #6d28d9; }
-:root[data-theme="dark"] { --as: #b79cff; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --as: #b79cff; } }
-.ib-as { background: color-mix(in srgb, var(--as) 16%, var(--panel)); border-left: 6px solid var(--as); }
-.ib-as .ib-t, .ib-as .ib-ai { color: var(--as); }
-.ib-as .ib-e small { color: var(--as); font-weight: 700; }
-.ib-as.s-uncovered, .ib-as.s-tentative { border-left-style: dashed; border-left-color: var(--as); }
 .ib-tab { width: auto; padding: 0 16px; gap: 8px; grid-auto-flow: column; font: 700 14px var(--font); }
 .ib-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; } .ib-bar .ib-tabs { margin: 0; }
 .ib-n b { font: 800 14px var(--font); }
@@ -1120,3 +1113,9 @@ a.mrow { text-decoration: none; cursor: pointer; } a.mrow:hover { background: va
 /* casetta per tornare al calendario: solo fuori dalla Settimana (Famiglia, InBox, Proposte) */
 .homebtn { display: none; }
 body[data-tab]:not([data-tab="week"]) .homebtn { display: inline-grid; place-items: center; }
+
+/* InBox: turni dei figli del giorno (chip .cov della griglia; i miei pieni, gli altri solo bordo) */
+.ib-cvs { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.ib-cv { cursor: default; font-size: 13px; padding: 3px 6px 3px 4px; }
+.ib-cv:hover { outline: 0; }
+.ib-cv.mine { background: color-mix(in srgb, var(--st) 22%, var(--panel)); border-width: 2px; border-left-width: 6px; }

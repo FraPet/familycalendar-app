@@ -274,13 +274,13 @@ async function daysPayload(first, n) {
     const todays = shown.filter((e) => e.s < t1 && e.e > t0);
     days.push({
       date: day,
-      weekday: new Date(day + "T12:00").toLocaleDateString("it-IT", { weekday: "long" }),
+      weekday: new Date(day + "T12:00").toLocaleDateString(locale(), { weekday: "long" }),
       today: day === today,
       places: [],
       wl: [...new Map(locs.filter((l) => l.s < t1 && l.e > t0 && ["home", "office"].includes(l.kind)).map((l) => [l.owner + "|" + l.kind, { owner: l.owner, kind: l.kind }])).values()],
       clash: clashFor(shown, day),
       events: todays.map((e) => e.allDay
-        ? { id: e.id, k: e.k, owner: e.owner, proposal: e.proposal, confirmed: e.confirmed, time: "Tutto il giorno", title: e.title, location: e.location, allDay: true }
+        ? { id: e.id, k: e.k, owner: e.owner, proposal: e.proposal, confirmed: e.confirmed, time: t("day.allDayCap"), title: e.title, location: e.location, allDay: true }
         : { id: e.id, k: e.k, owner: e.owner, proposal: e.proposal, confirmed: e.confirmed, time: `${hhmm(e.s)}-${hhmm(e.e)}`, title: e.title, location: e.location, allDay: false,
             s: Math.max(0, Math.round((e.s - t0) / 6e4)), e: Math.min(1440, Math.round((e.e - t0) / 6e4)) }),
     });
@@ -302,7 +302,7 @@ SUPA.data = async (path) => {
     const out = [], today = todayRome();
     for (const k of [1, 2]) {
       const day = addDays(today, k), events = await fetchEvents(day, 1), hours = clashFor(events, day);
-      if (hours.length) out.push({ date: day, weekday: new Date(day + "T12:00").toLocaleDateString("it-IT", { weekday: "long" }), hours });
+      if (hours.length) out.push({ date: day, weekday: new Date(day + "T12:00").toLocaleDateString(locale(), { weekday: "long" }), hours });
     }
     return out;
   }
@@ -338,7 +338,7 @@ SUPA.proposals = async () => {
     const cf = confOf(C, e), s = Date.parse(e.starts_at), en = Date.parse(e.ends_at);
     out.push({
       id: e.id, owner: people[e.calendars?.owner_member_id] || "casa", title: stripQ(e.title), location: e.location || "",
-      allDay: e.all_day, date: new Date(s).toLocaleDateString("sv-SE", { timeZone: TZ }), time: e.all_day ? "Tutto il giorno" : `${hhmm(s)}-${hhmm(en)}`,
+      allDay: e.all_day, date: new Date(s).toLocaleDateString("sv-SE", { timeZone: TZ }), time: e.all_day ? t("day.allDayCap") : `${hhmm(s)}-${hhmm(en)}`,
       confirmed: cf ? { eventId: cf.eventId, owner: cf.owner, by: cf.by } : null,
       overlaps: ov.slice(0, 10),
     });
@@ -349,7 +349,7 @@ SUPA.proposals = async () => {
 SUPA.confirm = async (eventId, kind) => {
   await SUPA.ready;
   await loadPeople();
-  if (!SUPA.self) throw new Error("Account non collegato");
+  if (!SUPA.self) throw new Error(t("err.noAccount"));
   const row = { event_id: eventId, confirmed_by: SUPA.self.id, owner_kind: kind === "casa" ? "casa" : "member", owner_member: kind === "casa" ? null : SUPA.self.id };
   const { error } = await sb.from("event_confirmations").insert(row);
   if (error) throw new Error(error.message);
@@ -363,7 +363,7 @@ SUPA.unconfirm = async (eventId) => {
 SUPA.resolve = async (a, b, note) => {
   await SUPA.ready;
   await loadPeople();
-  if (!SUPA.self) throw new Error("Account non collegato");
+  if (!SUPA.self) throw new Error(t("err.noAccount"));
   const { error } = await sb.from("conflict_resolutions").insert({ event_a: a, event_b: b, resolved_by: SUPA.self.id, note: (note || "").trim().slice(0, 80) || null });
   if (error) throw new Error(error.message);
 };
@@ -379,7 +379,7 @@ SUPA.pairKey = pairKey;
 SUPA.dismiss = async (eventId) => {
   await SUPA.ready;
   await loadPeople();
-  if (!SUPA.self) throw new Error("Account non collegato");
+  if (!SUPA.self) throw new Error(t("err.noAccount"));
   const { error } = await sb.from("event_dismissals").insert({ event_id: eventId, dismissed_by: SUPA.self.id });
   if (error) throw new Error(error.message);
 };
@@ -393,7 +393,7 @@ SUPA.dismissedList = async () => {
   await SUPA.ready;
   if (!SUPA.session) return [];
   return (await loadDismissals()).list.map((x) => ({ ...x, date: new Date(x.s).toLocaleDateString("sv-SE", { timeZone: TZ }),
-    time: x.allDay ? "Tutto il giorno" : `${hhmm(x.s)}-${hhmm(x.e)}` }));
+    time: x.allDay ? t("day.allDayCap") : `${hhmm(x.s)}-${hhmm(x.e)}` }));
 };
 /** Nascondi solo dalla mia vista (0023): ognuno, anche i ragazzi. Ripristina = togli la mia riga. */
 SUPA.hide = async (eventId) => {
@@ -411,7 +411,7 @@ SUPA.hiddenList = async () => {
   await SUPA.ready;
   if (!SUPA.session) return null;
   const H = await loadHides();
-  return H.on ? H.list.map((x) => ({ ...x, date: new Date(x.s).toLocaleDateString("sv-SE", { timeZone: TZ }), time: x.allDay ? "Tutto il giorno" : `${hhmm(x.s)}-${hhmm(x.e)}` })) : null;
+  return H.on ? H.list.map((x) => ({ ...x, date: new Date(x.s).toLocaleDateString("sv-SE", { timeZone: TZ }), time: x.allDay ? t("day.allDayCap") : `${hhmm(x.s)}-${hhmm(x.e)}` })) : null;
 };
 SUPA.canConfirm = async () => {
   await SUPA.ready;
@@ -453,16 +453,16 @@ SUPA.news = async () => {
     if (seen.has(key)) continue; // lo stesso evento su due calendari
     seen.add(key);
     const s = Date.parse(ev.start), e = Date.parse(ev.end);
-    const day = new Date(s).toLocaleDateString("it-IT", { timeZone: TZ, weekday: "long", day: "2-digit", month: "2-digit" });
+    const day = new Date(s).toLocaleDateString(locale(), { timeZone: TZ, weekday: "long", day: "2-digit", month: "2-digit" });
     const diff = kind === "changed" && before && after ? [
-      before.title !== after.title && `titolo: «${before.title}» → «${after.title}»`,
-      before.start !== after.start && `orario: ${hhmm(Date.parse(before.start))} → ${hhmm(s)}`,
-      (before.location || "") !== (after.location || "") && `luogo: ${before.location || "—"} → ${after.location || "—"}`,
+      before.title !== after.title && t("news.diffTitle", {a: before.title, b: after.title}),
+      before.start !== after.start && t("news.diffTime", {a: hhmm(Date.parse(before.start)), b: hhmm(s)}),
+      (before.location || "") !== (after.location || "") && t("news.diffPlace", {a: before.location || "—", b: after.location || "—"}),
     ].filter(Boolean).join(" · ") : "";
     out.push({
       kind, owner: c.owner || people[c.owner_member_id] || "casa", who: c.who || null, diff, title: ev.title, location: ev.location || "",
-      when: `${day.charAt(0).toUpperCase() + day.slice(1)}, ${ev.allDay ? "tutto il giorno" : hhmm(s) + "-" + hhmm(e)}`,
-      at: new Date(c.created_at).toLocaleString("it-IT", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", ""),
+      when: `${day.charAt(0).toUpperCase() + day.slice(1)}, ${ev.allDay ? t("news.allDayLc") : hhmm(s) + "-" + hhmm(e)}`,
+      at: new Date(c.created_at).toLocaleString(locale(), { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", ""),
     });
   }
   return out;
@@ -478,13 +478,13 @@ SUPA.pushState = async () => {
 };
 SUPA.enablePush = async () => {
   await SUPA.ready;
-  if (!SUPA.session) throw new Error("Accedi prima");
-  if ((await Notification.requestPermission()) !== "granted") throw new Error("Permesso negato dal browser");
+  if (!SUPA.session) throw new Error(t("err.signInFirst"));
+  if ((await Notification.requestPermission()) !== "granted") throw new Error(t("err.permDenied"));
   const reg = await navigator.serviceWorker.ready;
   const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(VAPID_PUBLIC) });
   const j = sub.toJSON();
   const { data: me, error: e1 } = await sb.from("members").select("id,family_id").eq("user_id", SUPA.session.user.id).maybeSingle();
-  if (e1 || !me) throw new Error(e1 ? e1.message : "Account non collegato a nessuna persona");
+  if (e1 || !me) throw new Error(e1 ? e1.message : t("err.noPerson"));
   const { error } = await sb.from("push_subscriptions").upsert({ member_id: me.id, family_id: me.family_id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: "endpoint" });
   if (error) throw new Error(error.message);
 };
@@ -505,15 +505,15 @@ const PREF_DEFAULT = { inbox_day_on: true, inbox_day_at: "07:00", inbox_day_days
 const hm = (t) => String(t || "").slice(0, 5);
 SUPA.prefs = async () => {
   if (!SUPA.self) await SUPA.data("/api/week?offset=0").catch(() => null); // carica chi sono (SUPA.self)
-  if (!SUPA.self) throw new Error("Account non collegato");
+  if (!SUPA.self) throw new Error(t("err.noAccount"));
   const { data, error } = await sb.from("notification_prefs").select(Object.keys(PREF_DEFAULT).join(",")).eq("member_id", SUPA.self.id).maybeSingle();
-  if (error) throw new Error(/column|inbox_/i.test(error.message) ? "Preferenze non ancora disponibili (manca l'aggiornamento del database)" : error.message);
+  if (error) throw new Error(/column|inbox_/i.test(error.message) ? t("err.prefsMissing") : error.message);
   const p = { ...PREF_DEFAULT, ...(data || {}) };
   for (const k of ["inbox_day_at", "inbox_week_at", "quiet_start", "quiet_end"]) p[k] = hm(p[k]);
   return p;
 };
 SUPA.savePrefs = async (p) => {
-  if (!SUPA.self) throw new Error("Account non collegato");
+  if (!SUPA.self) throw new Error(t("err.noAccount"));
   const { data: m, error: e1 } = await sb.from("members").select("family_id").eq("id", SUPA.self.id).single();
   if (e1) throw new Error(e1.message);
   const row = { member_id: SUPA.self.id, family_id: m.family_id, ...p };
@@ -534,7 +534,7 @@ const FB_MISSING = (m) => /feedback|is_app_admin|does not exist|schema cache/i.t
 SUPA.sendFeedback = async (body, context) => {
   await SUPA.ready;
   if (!SUPA.self) await loadPeople().catch(() => null);
-  if (!SUPA.self) throw new Error("Account non collegato");
+  if (!SUPA.self) throw new Error(t("err.noAccount"));
   const { error } = await sb.from("feedback").insert({ member_id: SUPA.self.id, body, context: String(context || "").slice(0, 200) });
   if (error) throw new Error(FB_MISSING(error.message) ? "0027 non ancora online" : error.message);
 };
