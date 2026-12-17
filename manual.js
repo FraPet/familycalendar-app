@@ -51,6 +51,7 @@
     </div>`;
   }
   function openManual(start = 0) {
+    if (window.FJ_DIALOGHI && FJ_DIALOGHI.has("manuale") && window.openManual !== openManual) return window.openManual(start); // versione Preact (web/src/dialoghi/Manuale.tsx)
     let dlg = document.getElementById("manual");
     if (!dlg) {
       dlg = document.createElement("dialog"); dlg.id = "manual"; document.body.appendChild(dlg);

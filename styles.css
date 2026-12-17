@@ -232,7 +232,7 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 .gev.cnf, .gi.cnf { background: var(--panel); outline: 2px solid var(--red); outline-offset: -2px; position: absolute; }
 .gi.cnf { position: relative; }
 .gev.cnf::after, .gi.cnf::after { content: "!"; position: absolute; right: 0; top: 0; width: 15px; height: 15px; background: var(--red); color: #fff; font: 800 11px/15px var(--font); text-align: center; }
-.gev.cnf small { padding-right: 14px; }
+.gev.cnf small, .gi.cnf b { padding-right: 14px; }
 .ov { position: absolute; left: 0; right: 0; z-index: 0; pointer-events: none; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--red) 16%, transparent) 0 1px, transparent 1px 8px); }
 .gev.cnf b, .gev.cnf small { position: relative; z-index: 1; }
 .lane i.cnf { outline: 2px solid var(--red); outline-offset: -2px; padding-right: 16px; position: relative; }
@@ -604,6 +604,11 @@ main.sw-on { position: relative; overflow-x: hidden; overflow-x: clip; }
   .cal.n7 .gev b { font-size: 9.5px; line-height: 1.15; overflow-wrap: break-word; hyphens: auto; }
   .cal.n7 .gh2 b { font-size: 0; } .cal.n7 .gh2 b::first-letter { font-size: 12px; } .cal.n7 .gh2 small, .cal.n7 .gh2 em { display: none; }
   .cal.n7 .gev small, .cal.n7 .gev em { display: none; }
+  /* gruppo aperto: riquadro largo sopra le colonne vicine (dentro la colonna i titoli andavano a capo lettera per lettera) */
+  .cal.n7 .gev.grp.open { width: 180px !important; left: 1px !important; right: auto; z-index: 9; }
+  .cal.n7 .gev.grp.open.dx { left: auto !important; right: 1px; }
+  .cal.n7 .gev.grp.open .gh2 b { font-size: 12px; } .cal.n7 .gev.grp.open .gh2 small, .cal.n7 .gev.grp.open .gh2 em { display: block; }
+  .cal.n7 .gev.grp.open .gh2 b::first-letter { font-size: inherit; }
   .cal.n7 .gut span { font-size: 9px; right: 3px; }
   .cal.n7 .gh span { font-size: 9px; letter-spacing: 0; } .cal.n7 .gh b { font-size: 15px; }
 }
@@ -861,7 +866,18 @@ main.sw-on { position: relative; overflow-x: hidden; overflow-x: clip; }
 /* colonne strette: i turni sull'ora diventano compatti e non coprono il titolo degli eventi */
 @container (max-width: 360px) { .covpin .cov > svg { display: none; } .covpin .cov { padding-left: 4px; gap: 4px; } }
 
-.ctab td.cdel { white-space: nowrap; } .ctab td.cdel .cs { display: inline-flex; vertical-align: middle; } .ctab td.cdel .cfm { margin-left: 6px; vertical-align: middle; }
+/* Evento e pulsanti affiancati; un titolo lungo va a capo invece di allargare la pagina. */
+.ctab td.cdel > div.cdw { display: flex; align-items: flex-start; gap: 6px; } .ctab td.cdel .cs { flex: 1 1 auto; min-width: 0; } .ctab td.cdel .cs b { overflow-wrap: anywhere; } .ctab td.cdel .cfm { flex: none; }
+/* Telefono: una scheda per conflitto (giorno, primo evento, sovrapposizione, secondo evento, nota e spunta), niente tabella larga. */
+@media (max-width: 700px) {
+  .ctab, .ctab tbody, .ctab tr, .ctab td { display: block; width: auto; }
+  .ctab thead { display: none; }
+  .ctab tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .ctab tr:last-child { border-bottom: 0; }
+  .ctab td, .ctab td:nth-child(3) { width: auto; border-bottom: 0; padding: 3px 0; }
+  .ctab td.act { display: flex; width: auto; gap: 6px; text-align: left; padding-top: 6px; }
+  .ctab td.act .rnote { flex: 1 1 auto; width: auto; margin-right: 0; }
+}
 
 /* tutto il giorno: barre che attraversano i giorni */
 .gallrow { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); align-content: start; row-gap: 2px; padding: 4px 0; min-height: 28px; border-bottom: 1px solid var(--ink); }

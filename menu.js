@@ -86,7 +86,8 @@ function setOpen(open) {
 }
 
 document.addEventListener("click", async (ev) => {
-  const btn = ev.target.closest("#menu-btn");
+  if (window.FJ_DIALOGHI && FJ_DIALOGHI.has("menu")) return; // menu gia' in Preact (web/src/dialoghi/Menu.tsx)
+    const btn = ev.target.closest("#menu-btn");
   if (btn) return setOpen(menuEl().hidden);
   if (!ev.target.closest("#menu")) { if (!menuEl().hidden) setOpen(false); return; }
   const t = ev.target.closest("button");
@@ -104,9 +105,10 @@ document.addEventListener("click", async (ev) => {
   await refreshMenu();
 });
 // feedback diretto dalla barra in alto (fase di prova: deve essere a un tocco)
-document.addEventListener("click", (ev) => { if (ev.target.closest("#fbk-btn")) { setOpen(false); openFeedback(); } });
+document.addEventListener("click", (ev) => { if (window.FJ_DIALOGHI && FJ_DIALOGHI.has("feedback")) return; if (ev.target.closest("#fbk-btn")) { setOpen(false); openFeedback(); } });
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && !menuEl().hidden) { setOpen(false); btnEl().focus(); }
+  if (window.FJ_DIALOGHI && FJ_DIALOGHI.has("menu")) return; // menu gia' in Preact (web/src/dialoghi/Menu.tsx)
+    if (ev.key === "Escape" && !menuEl().hidden) { setOpen(false); btnEl().focus(); }
 });
 
 renderMenu();
@@ -114,6 +116,7 @@ refreshMenu();
 
 /* ---------- Pannello preferenze notifiche (InBox, avviso «Puoi sostituire», silenzio) ---------- */
 async function openPrefs() {
+  if (window.FJ_DIALOGHI && FJ_DIALOGHI.has("prefs") && window.openPrefs !== openPrefs) return window.openPrefs(); // versione Preact (web/src/dialoghi/Preferenze.tsx)
   let dlg = document.getElementById("prefs");
   if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "prefs"; document.body.appendChild(dlg); }
   dlg.innerHTML = '<form method="dialog" class="prefs"><h2>' + t("prefs.title") + '</h2><p class="hint">…</p></form>';
@@ -147,6 +150,7 @@ async function openPrefs() {
 /* ---------- Feedback: chi prova l'app scrive un'idea o un problema; l'amministratore li legge tutti (0027) ---------- */
 const FB_ST = [["new", t("fbk.new")], ["seen", t("fbk.seen")], ["done", t("fbk.done")]];
 async function openFeedback() {
+  if (window.FJ_DIALOGHI && FJ_DIALOGHI.has("feedback") && window.openFeedback !== openFeedback) return window.openFeedback(); // versione Preact (web/src/dialoghi/Feedback.tsx)
   let dlg = document.getElementById("fbk");
   if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "fbk"; document.body.appendChild(dlg); }
   const ctx = () => `v${(document.querySelector('script[src^="app.js"]')?.getAttribute("src") || "").split("v=")[1] || "?"} · ${typeof state !== "undefined" ? state.tab + "/" + (state.view || "") : ""} · ${innerWidth}px`;

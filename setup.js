@@ -366,13 +366,11 @@
     id: "r:" + r.id, child_id: r.child_id, kind: isOut(r) ? "school_out" : "school_in", label: "", weekdays: missingDays(d, r),
     at: routineAt(r), location: r.location || "", travel_minutes: 0, needs_car: false, vehicle_id: null, draft: true }));
   function slotFromRoutine(rid) {
+    if (window.FJ_FORME) return FJ_FORME.turnoDaRoutine(rid); // con il bundle: definizione in web/src/moduli/definizioni.ts
     const r = F.d.routines.find((z) => z.id === rid); if (!r) return;
-    FORMS.slots(null);
-    const form = document.querySelector("dialog[open] form") || document;
-    const click = (sel) => { const e = form.querySelector(sel); if (e) e.click(); };
-    click(`[data-field="routine"] [data-v="${r.id}"]`);
-    click(`[data-field="activity"] [data-v="school"]`); click(`[data-field="direction"] [data-v="${isOut(r) ? "out" : "in"}"]`);
-    const miss = missingDays(F.d, r); if (miss.length) setDays(form, "days", miss);
+    const f = FORMS.slots(null); if (!f) return;
+    f.pick("routine", r.id); f.pick("activity", "school"); f.pick("direction", isOut(r) ? "out" : "in");
+    const miss = missingDays(F.d, r); if (miss.length) f.set("days", miss);
   }
   const hasSlot = (r) => covered(F.d, r);
   const slotFromBtn = (r) => (isAdult() && !hasSlot(r) ? `<button class="cfm fm-ed fm-mk" data-fa="slotfrom" data-id="${r.id}" title="${t("fam.slotFrom")}" aria-label="${t("fam.slotFrom")}">${IC.plus}${IC.slot}</button>` : "");
@@ -421,15 +419,17 @@
     return (onlyEx ? "" : rows) + (rows || ex.length ? exHtml : "");
   }
   /** Quanti turni dei prossimi 7 giorni non sono coperti (stesso motore del calendario). */
-  function uncoveredHtml() {
+  function uncoveredCount() {
     try {
       const inp = typeof state !== "undefined" && state.cov && state.cov.input;
-      if (!inp || !window.COVERAGE) return "";
+      if (!inp || !window.COVERAGE) return 0;
       const from = new Date().toLocaleDateString("sv-SE");
-      const bad = COVERAGE.computeCoverage({ ...inp, events: (state.covIn && state.covIn.events) || [] }, from, 7).filter((o) => o.status === "uncovered");
-      if (!bad.length) return "";
-      return `<div class="fm-unc" title="${t("fam.uncoveredTip")}">${IC.close}<b>${bad.length}</b><small>${t("fam.uncovered")}</small></div>`;
-    } catch { return ""; }
+      return COVERAGE.computeCoverage({ ...inp, events: (state.covIn && state.covIn.events) || [] }, from, 7).filter((o) => o.status === "uncovered").length;
+    } catch { return 0; }
+  }
+  function uncoveredHtml() {
+    const n = uncoveredCount();
+    return n ? `<div class="fm-unc" title="${t("fam.uncoveredTip")}">${IC.close}<b>${n}</b><small>${t("fam.uncovered")}</small></div>` : "";
   }
   function secCals() {
     return F.d.calendars.slice().sort((a, b) => (a.owner_member_id ? 1 : 0) - (b.owner_member_id ? 1 : 0) || String(a.name).localeCompare(String(b.name))).map((c) => {
@@ -462,6 +462,7 @@
 
   /* ---------- pagina ---------- */
   function setHead() {
+    if (window.FJ_TITOLO) return; // con il bundle: web/src/guscio/Titolo.tsx
     const tt = document.getElementById("title"), s = document.getElementById("subtitle");
     tt.textContent = t("tab.family");
     s.textContent = F.d && F.d.family ? F.d.family.name : "";
@@ -478,13 +479,17 @@
       <div class="actions"><button class="btn primary" type="submit">${IC.check} ${t("fam.create")}</button></div></form>`;
   }
 
+  /** Avvia la lettura dei dati se la pagina e' in attesa (idle); a fine lettura ridisegna. */
+  F.kick = () => { if (F.st === "idle") { F.st = "loading"; F.reload().then(() => { if (state.tab === "family") F.render(); }); } };
   F.render = () => {
     // aperta dalla Settimana («Modifica tutti i giorni»): salvare non deve disegnare la pagina Famiglia sopra la settimana
     if (typeof state !== "undefined" && state.tab !== "family") return;
     if (window.syncUrl) syncUrl(); // Guida / Tutto cambiano l'indirizzo
+    // pagina gia' in Preact (web/src/pagine/Famiglia.tsx): qui si legge solo il database e si chiede il ridisegno
+    if (window.FJ_MIGRATE && FJ_MIGRATE.has("family")) { F.kick(); dispatchEvent(new Event("fj:render")); return; }
     setHead();
     const v = view();
-    if (F.st === "idle") { F.st = "loading"; F.reload().then(() => { if (state.tab === "family") F.render(); }); }
+    F.kick();
     if (F.st === "loading") { v.innerHTML = '<div class="skeleton"></div>'.repeat(4); return; }
     if (!F.demo && F.st === "nologin") { v.innerHTML = `<div class="err login"><button class="btn" id="login-go">${t("menu.login")}</button> <button class="btn" data-fa="demo-on">${IC.eye} ${t("fam.preview")}</button></div>`; return; }
     if (!F.demo && F.st === "missing") {
@@ -593,7 +598,7 @@
         seg.querySelectorAll("[data-v]").forEach((z) => z.setAttribute("aria-pressed", "false"));
         b.setAttribute("aria-pressed", was && seg.dataset.none ? "false" : "true");
         const f = current.spec.find((z) => z.k === fld.dataset.field);
-        if (f && f.onpick) f.onpick(was && seg.dataset.none ? null : b.dataset.v, form);
+        if (f && f.onpick) f.onpick(was && seg.dataset.none ? null : b.dataset.v, domApi(form));
         return;
       }
       if (b.dataset.addp) { // aggiunge in coda all'ordine (principale = il primo)
@@ -621,12 +626,27 @@
     });
     return dlg;
   }
+  /** Il modulo visto da onpick e da slotFromRoutine nel motore classico (il motore Preact ha lo stesso oggetto: get/set/pick/nascondi). */
+  const domApi = (form) => {
+    const el = (k) => form.querySelector(`[data-field="${k}"]`);
+    return {
+      get(k) { const e = el(k); if (!e) return null; const ty = e.dataset.type;
+        if (ty === "days") return [...e.querySelectorAll("[data-day][aria-pressed=true]")].map((b) => +b.dataset.day);
+        if (ty === "input") return e.querySelector("input").value;
+        const b = e.querySelector("[data-v][aria-pressed=true]"); return b ? b.dataset.v : null; },
+      set(k, v) { const e = el(k); if (!e) return; const ty = e.dataset.type; if (ty === "days") setDays(form, k, v); else if (ty === "input") setInput(form, k, v); else setPick(form, k, v); },
+      pick(k, v) { const b = form.querySelector(`[data-field="${k}"] [data-v="${v}"]`); if (b) b.click(); },
+      nascondi(k, h) { const e = el(k); if (e) e.hidden = h; },
+    };
+  };
   function openForm(title, ic, spec, save, remove, check) {
+    if (window.FJ_MODULO) return FJ_MODULO.apri({ title, ic, spec, palette: PALETTE, save, remove, check, fatto: async () => { await F.reload(); F.render(); document.dispatchEvent(new Event("fam-changed")); } });
     const d = dialog();
     current = { spec, save, remove, check };
     d.querySelector("form").innerHTML = `<div class="fm-h">${ic}<h2>${x(title)}</h2></div>${spec.map(fieldHtml).join("")}<p class="form-error" role="alert"></p>
       <div class="actions">${remove ? `<button type="button" class="cfm del" data-fx="del" aria-label="${t("fam.delete")}" title="${t("fam.delete")}">${IC.trash}</button>` : ""}<button type="button" class="btn" data-fx="cancel">${t("common.cancel")}</button><button type="submit" class="btn primary">${IC.check} ${t("common.save")}</button></div>`;
     d.showModal();
+    return domApi(d.querySelector("form"));
   }
   const setPick = (form, k, v) => { const el = form.querySelector(`[data-field="${k}"]`); if (el) el.querySelectorAll("[data-v]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === String(v)))); };
   const setDays = (form, k, ds) => { const el = form.querySelector(`[data-field="${k}"]`); if (el) el.querySelectorAll("[data-day]").forEach((b) => b.setAttribute("aria-pressed", String(ds.includes(+b.dataset.day)))); };
@@ -718,7 +738,7 @@
       const s = id ? sup(id) : null;
       const spec = [{ k: "name", type: "text", label: t("fam.name"), value: s ? s.name : "", req: true, max: 40 },
         { k: "kind", type: "seg", label: t("fam.who"), value: s ? s.kind : "grandparent", opts: Object.entries(SUPPORT_KIND).map(([k, l]) => [k, `<small>${l}</small>`]),
-          onpick: (k, form) => { if (k === "babysitter") setPick(form, "paid", "true"); } },
+          onpick: (k, f) => { if (k === "babysitter") f.set("paid", "true"); } },
         { k: "paid", type: "seg", label: t("fam.paid"), value: String(s ? (s.paid != null ? !!s.paid : s.kind === "babysitter") : false), opts: [["false", IC.no], ["true", COIN + t("fam.yesSmall")]] },
         { k: "phone", type: "tel", label: t("fam.phone"), value: s ? s.phone || "" : "", max: 25 },
         { k: "avail", type: "avail", label: t("fam.available"), value: s ? availOf(s.id) : [{ weekdays: [1, 2, 3, 4, 5], starts: "15:00", ends: "19:00" }] },
@@ -781,13 +801,13 @@
       const chain = s ? chainOf(s.id).map((a) => (a.member_id ? "m:" + a.member_id : "s:" + a.support_id)) : [];
       const spec = [
         ...(F.d.routines.length ? [{ k: "routine", type: "pick", label: t("fam.fromRoutine"), none: true, value: s ? s.routine_id : "", opts: F.d.routines.map((r) => [r.id, whoM(mem(r.child_id)) + `<small>${x(r.title)} ${t5(r.starts)}–${t5(r.ends)}</small>`]),
-          onpick: (rid, form) => { const r = F.d.routines.find((z) => z.id === rid); if (!r) return; setPick(form, "child", r.child_id); setDays(form, "days", r.weekdays); setInput(form, "location", r.location || "");
-            const k = (form.querySelector('[data-field="direction"] [aria-pressed=true]') || {}).dataset; setInput(form, "at", String(k && k.v === "out" ? r.ends : r.starts).slice(0, 5)); } }] : []),
+          onpick: (rid, f) => { const r = F.d.routines.find((z) => z.id === rid); if (!r) return; f.set("child", r.child_id); f.set("days", r.weekdays); f.set("location", r.location || "");
+            f.set("at", String(f.get("direction") === "out" ? r.ends : r.starts).slice(0, 5)); } }] : []),
         { k: "child", type: "pick", label: t("fam.child"), value: s ? s.child_id : kids()[0].id, opts: kids().map((k) => [k.id, whoM(k) + `<small>${x(k.name)}</small>`]) },
         { k: "activity", type: "seg", label: t("fam.activity"), value: s ? actOf(s).activity : "school", opts: Object.entries(ACT).map(([k, [l, ic]]) => [k, `${ic}<small>${l}</small>`]) },
         { k: "aname", type: "text", label: t("fam.activityName"), value: s ? actOf(s).name : "", max: 40 },
         { k: "direction", type: "seg", label: t("fam.direction"), value: s ? actOf(s).direction : "in", opts: Object.entries(DIR).map(([k, [l, ic]]) => [k, `${ic}<small>${l}</small>`]),
-          onpick: (k, form) => { const rb = form.querySelector('[data-field="routine"] [aria-pressed=true]'); const r = rb && F.d.routines.find((z) => z.id === rb.dataset.v); if (r) setInput(form, "at", String(k === "out" ? r.ends : r.starts).slice(0, 5)); } },
+          onpick: (k, f) => { const rid = f.get("routine"); const r = rid && F.d.routines.find((z) => z.id === rid); if (r) f.set("at", String(k === "out" ? r.ends : r.starts).slice(0, 5)); } },
         { k: "days", type: "days", label: t("fam.daysLabel"), value: s ? s.weekdays : [1, 2, 3, 4, 5] },
         { k: "at", type: "time", label: t("fam.hour"), value: s ? String(s.at).slice(0, 5) : "08:00" },
         { k: "location", type: "text", label: t("fam.where"), value: s ? s.location : "", max: 120 },
@@ -797,7 +817,7 @@
         { k: "who", type: "order", label: t("fam.whoCovers"), value: chain, opts: pool },
       ];
       let made = s ? s.id : null; // dopo il primo inserimento riuscito un nuovo «Salva» aggiorna invece di duplicare
-      openForm(s ? slotKl(s) : t("fam.slotTitle"), IC.slot, spec, async (v) => {
+      return openForm(s ? slotKl(s) : t("fam.slotTitle"), IC.slot, spec, async (v) => {
         const act = v.activity || "school", dir = v.direction || "time"; // senza la 0022 si riprova scrivendo solo kind
         // «Da routine»: non toccato (v.routine vuoto e il turno non ne aveva) = resta il legame implicito; tolto (aveva una routine, ora nessuna) = nessun legame
         const row = { child_id: v.child, kind: kindFrom(act, dir), activity: act, activity_name: (v.aname || "").trim().slice(0, 40), direction: dir, weekdays: v.days, at: v.at, location: v.location, travel_minutes: +v.travel || 0,
@@ -831,6 +851,7 @@
   document.addEventListener("click", async (ev) => {
     const b = ev.target.closest("[data-fa]");
     if (!b || (typeof state !== "undefined" && state.tab !== "family")) return;
+    if (window.FJ_FORME) return; // con il bundle il click delegato e' in web/src/pagine/Famiglia.tsx
     const a = b.dataset.fa;
     if (a === "shift") { localStorage.setItem("famShift", b.dataset.v); return F.render(); }
     if (a === "mode") { F.mode = b.dataset.v; if (F.mode === "wizard" && F.step >= SECTIONS.length) F.step = 0; return F.render(); }
@@ -863,17 +884,17 @@
     }
     if (a === "cal-save") {
       const inp = document.querySelector(`.fm-calname[data-cal="${b.dataset.id}"]`), name = inp.value.trim().slice(0, 40);
-      b.disabled = true;
+      b.disabled = true; F.calErr = "";
       try {
         await api().upd("calendars", b.dataset.id, { display_name: name || null });
         const c = F.d.calendars.find((k) => k.id === b.dataset.id);
         if (c && !c.owner_member_id && !F.demo) setCommon(name || "Comune");
         await F.reload(); F.render(); document.dispatchEvent(new Event("fam-changed"));
-      } catch (e) { b.disabled = false; view().insertAdjacentHTML("afterbegin", `<div class="err" role="alert">${x(e.message)}</div>`); }
+      } catch (e) { b.disabled = false; if (window.FJ_MIGRATE && FJ_MIGRATE.has("family")) { F.calErr = e.message; F.render(); } else view().insertAdjacentHTML("afterbegin", `<div class="err" role="alert">${x(e.message)}</div>`); }
     }
   });
   document.addEventListener("submit", async (ev) => {
-    if (ev.target.id !== "fm-create") return;
+    if (ev.target.id !== "fm-create" || window.FJ_FORME) return; // con il bundle: Famiglia.tsx
     ev.preventDefault();
     const f = ev.target, err = document.getElementById("fm-create-err");
     const name = f.family.value.trim(), me = f.me.value.trim(), c = f.querySelector('[data-field="color"] [aria-pressed=true]');
@@ -884,14 +905,14 @@
   });
   // nome del calendario: Invio = spunta «Salva»
   document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Enter" || ev.isComposing || !ev.target.classList || !ev.target.classList.contains("fm-calname")) return;
+    if (window.FJ_FORME || ev.key !== "Enter" || ev.isComposing || !ev.target.classList || !ev.target.classList.contains("fm-calname")) return;
     const b = ev.target.parentElement.querySelector('[data-fa="cal-save"]');
     if (b && !b.disabled) { ev.preventDefault(); b.click(); }
   });
   // colori del modulo "Nuova famiglia" (fuori dalla finestra)
   document.addEventListener("click", (ev) => {
     const b = ev.target.closest("#fm-create .fm-seg [data-v]");
-    if (!b) return;
+    if (!b || window.FJ_FORME) return;
     b.closest(".fm-seg").querySelectorAll("[data-v]").forEach((z) => z.setAttribute("aria-pressed", String(z === b)));
   });
 
@@ -910,7 +931,6 @@
     const got = must(f); if (got.length) return got[0].id;
     return must(await sb.from("calendars").insert({ family_id: RD.family.id, kind: "personal", name: `Impegni di ${kid.name}`, owner_member_id: kid.id, visibility: "family" }).select("id").single()).id;
   }
-  const hideTimes = (form, allDay) => { for (const k of ["st", "en"]) { const el = form.querySelector(`[data-field="${k}"]`); if (el) el.hidden = allDay; } };
   async function childEventForm(dateISO, ev, evKid) {
     const kids0 = RD.members.filter((m) => m.role !== "adult");
     const tz = RD.timezone || "Europe/Rome", loc = ev ? localParts(ev.starts_at, tz) : null, locEnd = ev ? localParts(ev.ends_at, tz) : null;
@@ -918,14 +938,14 @@
     const spec = [{ k: "child", type: "pick", label: t("fam.child"), value: evKid || (kids0.length === 1 ? kids0[0].id : null), opts: kids0.map((k) => [k.id, whoM(k) + `<small>${x(k.name)}</small>`]) },
       { k: "title", type: "text", label: t("fam.titleLabel"), value: ev ? ev.title : "", req: true, max: 120 },
       { k: "day", type: "date", label: t("fam.dayLabel"), value: day0, req: true },
-      { k: "all", type: "seg", label: t("fam.allDay"), value: ev && ev.all_day ? "1" : "0", opts: [["0", DIR.time[1]], ["1", IC.cal + t("fam.allDaySmall")]], onpick: (v, form) => hideTimes(form, v === "1") },
+      { k: "all", type: "seg", label: t("fam.allDay"), value: ev && ev.all_day ? "1" : "0", opts: [["0", DIR.time[1]], ["1", IC.cal + t("fam.allDaySmall")]], onpick: (v, f) => { for (const k of ["st", "en"]) f.nascondi(k, v === "1"); } },
       { k: "st", type: "time", label: t("common.from"), value: ev && !ev.all_day ? loc.hm : "15:00" },
       { k: "en", type: "time", label: t("common.at"), value: ev && !ev.all_day ? locEnd.hm : "16:00" },
       { k: "place", type: "text", label: t("fam.place"), value: ev ? ev.location || "" : "", max: 120 },
       { k: "note", type: "text", label: t("common.note"), value: ev ? ev.description || "" : "", max: 500 }];
     let made = ev ? ev.id : null;
     const done = () => document.dispatchEvent(new Event("events-changed"));
-    openForm(ev ? ev.title : t("fam.eventTitle"), IC.cal, spec, async (v) => {
+    const fapi = openForm(ev ? ev.title : t("fam.eventTitle"), IC.cal, spec, async (v) => {
       const kid = RD.members.find((m) => m.id === v.child), all = v.all === "1";
       const row = { title: v.title, all_day: all, location: v.place || "", status: "confirmed",
         starts_at: all ? zonedISO(v.day, "00:00", tz) : zonedISO(v.day, v.st, tz), ends_at: all ? zonedISO(nextDay(v.day), "00:00", tz) : zonedISO(v.day, v.en, tz), description: v.note || "" };
@@ -945,12 +965,12 @@
       made = ins.id; evKid = kid.id; done();
     }, ev ? async () => { must(await sb.from("events").delete().eq("id", ev.id)); done(); } : null,
     (v) => need(v.child, t("fam.childQ")) || need(v.title, t("fam.titleQ")) || need(/^\d{4}-\d{2}-\d{2}$/.test(v.day), t("fam.dayQ")) || need(v.all === "1" || (v.st && v.en && v.en > v.st), t("fam.timeQ")));
-    const form = document.querySelector("#fam-dlg form"); if (form) hideTimes(form, ev && ev.all_day);
+    if (fapi) for (const k of ["st", "en"]) fapi.nascondi(k, !!(ev && ev.all_day));
   }
   /* Impegni dei figli: sempre sui dati VERI della famiglia, anche con l'Anteprima accesa nella pagina Famiglia.
      Se qualcosa impedisce di aprire il modulo, lo si dice (prima il «+» non faceva nulla). */
   let RD = null;
-  function ceSay(msg) { const d = dialog(); current = { spec: [], save: async () => {}, remove: null, check: () => "" }; d.querySelector("form").innerHTML = `<div class="fm-h">${IC.cal}<h2>${t("fam.event")}</h2></div><p class="form-error" role="alert">${x(msg)}</p><div class="actions"><button type="button" class="btn" data-fx="cancel">${t("common.close")}</button></div>`; if (!d.open) d.showModal(); return false; }
+  function ceSay(msg) { if (window.FJ_MODULO) { FJ_MODULO.avviso(IC.cal, t("fam.event"), msg); return false; } const d = dialog(); current = { spec: [], save: async () => {}, remove: null, check: () => "" }; d.querySelector("form").innerHTML = `<div class="fm-h">${IC.cal}<h2>${t("fam.event")}</h2></div><p class="form-error" role="alert">${x(msg)}</p><div class="actions"><button type="button" class="btn" data-fx="cancel">${t("common.close")}</button></div>`; if (!d.open) d.showModal(); return false; }
   async function readyForChildEvents() {
     try {
       if (!F.demo && (!F.d || !F.d.family)) await F.reload();
@@ -972,9 +992,10 @@
     children: () => childList().map((m) => ({ id: m.id, name: m.name, color: memberColor(m) })),
     isAdult: () => isAdult(),
     /** Nuovo impegno di un figlio (solo adulti, solo app: nessuna scrittura su Google). */
-    async newChildEvent(dateISO) { if (await readyForChildEvents()) await childEventForm(dateISO, null, null); },
+    async newChildEvent(dateISO) { if (window.FJ_FORME) return FJ_FORME.nuovoImpegno(dateISO); if (await readyForChildEvents()) await childEventForm(dateISO, null, null); },
     /** Modifica o elimina (cestino a due tocchi) un impegno creato dall'app; gli eventi di Google non si aprono. */
     async editChildEvent(eventId) {
+      if (window.FJ_FORME) return FJ_FORME.modificaImpegno(eventId);
       if (!(await readyForChildEvents())) return;
       const r = await sb.from("events").select("*").eq("id", eventId).limit(1);
       const ev = !r.error && r.data && r.data[0]; if (!ev || ev.google_event_id) return;
@@ -1017,9 +1038,17 @@
       } catch { return null; }
     },
     render: () => F.render(),
+    /** Per la pagina Preact (web/src/pagine/Famiglia.tsx): dati e stato della pagina, in sola lettura, con i calcoli che restano qui. */
+    vista: () => ({ st: F.st, err: F.err, calErr: F.calErr || "", demo: F.demo, mode: F.mode, step: F.step, d: F.d, adulto: isAdult(), turni: shiftWork(), vistaTurni: slotView(),
+      nonCoperti: uncoveredCount(), esempio: COVT().ui.example, colore: (m) => memberColor(m), coloreSupporto: (s) => supColor(s) }),
+    kick: () => F.kick(),
+    /** Per le definizioni dei moduli e il click della pagina (web/src/moduli/definizioni.ts, pagine/Famiglia.tsx): gli stessi oggetti e aiuti di qui, senza copie. */
+    ponte: () => ({ F, api, Remote, Demo, empty, sb, must, optWrite, replaceRows, chipError, colMissing, x, IC, ACT, DIR, ROLE, SUPPORT_KIND, VEH_KIND, SLOT_KIND, REASON, COIN, PALETTE,
+      whoM, whoS, mem, sup, kids, workOf, availOf, chainOf, same, routineAt, missingDays, isOut, shiftWork, mondayOf, actOf, kindFrom, slotKl, t5, isAdult, setCommon,
+      passi: SECTIONS.length, azzeraFamiglia: () => { hasFamily = null; } }),
     setCommon,
     slotFromRoutine: (rid) => slotFromRoutine(rid),
-    editSlot: (id) => FORMS.slots(id),
+    editSlot: (id) => (window.FJ_FORME ? FJ_FORME.MODULI.slots(id) : FORMS.slots(id)),
     /** Trasforma una routine nel suo turno, senza nessuno assegnato: poi ogni giorno si copre da solo (sostituto o «Ci sono io»). */
     async materialise(rid) {
       const r = F.d.routines.find((z) => z.id === rid); if (!r) throw new Error(t("fam.routineQ"));
@@ -1034,13 +1063,14 @@
     /** Orario straordinario in un giorno anche senza fascia standard: si sceglie la persona (adulti), poi il modulo del giorno. */
     canEditDay: () => isAdult() && (F.demo || F.d.member_work_overrides != null),
     pickDay(date) {
+      if (window.FJ_FORME) return FJ_FORME.scegliGiorno(date);
       if (!isAdult() || !(F.demo || F.d.member_work_overrides != null)) return;
       const ad = F.d.members.filter((m) => m.role === "adult");
       if (ad.length === 1) return FORMS.day(ad[0].id + "|" + date);
       openForm(t("fam.workOn", { date: date.split("-").reverse().join("/") }), IC.work, [{ k: "who", type: "pick", label: t("fam.whoLabel"), value: ad[0].id, opts: ad.map((m) => [m.id, whoM(m) + `<small>${x(m.name)}</small>`]) }],
         async (v) => { setTimeout(() => FORMS.day(v.who + "|" + date), 60); }, null, (v) => need(v.who, t("fam.whoQ")));
     },
-    editDay(memberId, date) { if (isAdult() && (F.demo || F.d.member_work_overrides !== null)) FORMS.day(memberId + "|" + date); },
+    editDay(memberId, date) { if (window.FJ_FORME) return FJ_FORME.modificaGiorno(memberId, date); if (isAdult() && (F.demo || F.d.member_work_overrides !== null)) FORMS.day(memberId + "|" + date); },
     /** Orari di lavoro e periodi «fuori» per la griglia della settimana (null se i dati non sono pronti). */
     availability() {
       const d = F.d; if (!d || F.st !== "ok") return null;

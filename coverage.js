@@ -251,21 +251,21 @@ function check(input, o, who, override, people, forced) {
     if (!m) return { who, override, forced: isForced, free: false, tentative: false, reasons: [{ code: "unknown", who }] };
     if (m.role === "child" || m.id === o.slot.childId) return { who, override, forced: isForced, free: false, tentative: false, reasons: [{ code: "not_allowed", who }] };
     const evs = input.events
-      .filter((e) => e.status !== "cancelled" && e.people.some((p) => p.memberId === who.id && p.role !== "informed")
+      // eventi di tutto il giorno (compleanni, promemoria): non occupano e non rendono il turno da confermare (Francesco, 17/12/2026)
+      .filter((e) => !e.allDay && e.status !== "cancelled" && e.people.some((p) => p.memberId === who.id && p.role !== "informed")
         && overlaps(Date.parse(e.start), Date.parse(e.end), o.from, o.to))
       .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
     for (const e of evs) {
       const r = { code: "busy", who, title: e.title, from: e.start, to: e.end };
       if (forced) {
-        // ha detto «ci sono io»: proposte e tutto il giorno non contano; un impegno vero resta come conflitto gestito,
+        // ha detto «ci sono io»: le proposte non contano; un impegno vero resta come conflitto gestito,
         // accorciato all'ora di uscita (se finisce prima della finestra non c'e' piu' conflitto)
-        if (e.allDay || isProposalTitle(e.title)) continue;
+        if (isProposalTitle(e.title)) continue;
         const end = forced.leave === null ? Date.parse(e.end) : Math.min(Date.parse(e.end), forced.leave);
         if (overlaps(Date.parse(e.start), end, o.from, o.to)) reasons.push({ ...r, code: "forced" });
         continue;
       }
-      if (e.allDay) { reasons.push({ ...r, code: "allday" }); tentative = true; }
-      else if (isProposalTitle(e.title)) { reasons.push({ ...r, code: "proposal" }); tentative = true; }
+      if (isProposalTitle(e.title)) { reasons.push({ ...r, code: "proposal" }); tentative = true; }
       else { reasons.push(r); busy = true; }
     }
     // orario di lavoro e non disponibilita' (0019): occupano come un impegno; con «ci sono io» conflitto gestito

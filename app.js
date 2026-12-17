@@ -10,7 +10,8 @@ const whoName = (o) => (INITIAL[o] ? `<i class="who wn o-${{ francesco: "f", ali
 const NAME = { francesco: "Francesco", alice: "Alice", casa: "Comune" };
 const state = { hideOwner: new Set(JSON.parse(localStorage.getItem("hideOwner") || "[]")), railMo: 0, canConfirm: false, selfKey: "", view: localStorage.getItem("view") || "grid", tab: "week", offset: 0, dayOff: 0, theme: localStorage.getItem("theme") || "auto", open: new Set(), me: localStorage.getItem("me") || "", week: null, alerts: [], news: [], props: null, cal: [], dismissed: [], openGroups: new Set(), rsvOpen: false };
 const isoWeek = (d) => { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7)); return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7); };
-const setNavRange = (short, long, wk) => { $("navrange").innerHTML = `<span class="short">${esc(short)}</span><span class="long">${esc(long)}${wk ? `<em>${t("nav.weekShort", {p0: wk})}</em>` : ""}</span>`; };
+const GUSCIO = () => !!window.FJ_GUSCIO; // intestazione e schede disegnate da Preact (web/src/guscio/Guscio.tsx): qui non si tocca
+const setNavRange = (short, long, wk) => { if (GUSCIO()) return; $("navrange").innerHTML = `<span class="short">${esc(short)}</span><span class="long">${esc(long)}${wk ? `<em>${t("nav.weekShort", {p0: wk})}</em>` : ""}</span>`; };
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
 /** Giorni mostrati nella griglia (3 o 7); su telefono parte da 3 come Google Calendar. */
 const gridSpan = () => { const s = Number(localStorage.getItem("span")); return s === 1 || s === 7 ? s : 3; };
@@ -249,22 +250,27 @@ function renderWeek() {
   const w0 = state.week; state.railMo = 0;
   const w = filtered(w0), n = w.days.length;
   const first = new Date(w.first + "T12:00"), last = new Date(first.getTime() + (n - 1) * 864e5);
+  if (!window.FJ_TITOLO) { // con il bundle titolo e sottotitolo li disegna Preact (web/src/guscio/Titolo.tsx)
   $("title").textContent = atStart() ? (n === 7 ? t("week.thisWeek") : t("week.nextDays")) : first.toLocaleDateString(locale(), { day: "numeric", month: "long" });
   $("subtitle").textContent = `${first.getMonth() === last.getMonth() ? first.getDate() : first.toLocaleDateString(locale(), { day: "numeric", month: "long" })}–${last.toLocaleDateString(locale(), { day: "numeric", month: "long" })}`; // «28 dicembre–3 gennaio», non «28–3 gennaio»
+  }
   const mon = (d) => d.toLocaleDateString(locale(), { month: "short" }).replace(".", "").toUpperCase();
   const shortR = first.getMonth() === last.getMonth() ? `${first.getDate()}–${last.getDate()} ${mon(last)}` : `${first.getDate()} ${mon(first)}–${last.getDate()} ${mon(last)}`;
   const lm = (d) => d.toLocaleDateString(locale(), { month: "long" });
   const longR = first.getMonth() === last.getMonth() ? `${first.getDate()}–${last.getDate()} ${lm(last)} ${last.getFullYear()}` : `${first.getDate()} ${lm(first)} – ${last.getDate()} ${lm(last)} ${last.getFullYear()}`;
   setNavRange(shortR, longR, isoWeek(first));
-  $("today").hidden = atStart();
+  if (!GUSCIO()) $("today").hidden = atStart();
   document.querySelector("main").classList.toggle("wide", state.view === "grid");
   // Stesso disegno di prima (succede dopo uno swipe: loadAll ridisegna dati identici): non si riscrive, niente lampo.
   // data-reg e' un contatore che cresce a ogni disegno, non conta; il nodo salvato garantisce che #view non sia stato toccato da altro.
+  if (window.FJ_MIGRATE && FJ_MIGRATE.has("week") && window.FJ_SETTIMANA && FJ_SETTIMANA.pronta()) { /* il corpo lo disegna Preact (web/src/pagine/Settimana.tsx) all'evento «fj:render» */ }
+  else {
   const html = weekHtml(), sig = html.replace(/ data-reg="\d+"/g, ""), vw = $("view");
   if (!(state.weekSig === sig && state.weekEl && vw.firstElementChild === state.weekEl && vw.dataset.sigTab === "week")) {
     vw.innerHTML = html; vw.dataset.sigTab = "week"; state.weekSig = sig; state.weekEl = vw.firstElementChild;
   }
   if (state.view === "grid") scrollToNow();
+  }
   renderRail(w0);
   renderViewBar();
 }
@@ -406,7 +412,8 @@ function gridWeek(w, cov) {
 /** Fa scorrere la linea dell'ora corrente: la riposiziona ogni 30 secondi. */
 function tickNow() {
   const d = new Date(), m = d.getHours() * 60 + d.getMinutes();
-  document.querySelectorAll(".now").forEach((el) => { el.style.top = ((Math.min(Math.max(m, R0), R1) - R0) / 60) * H + "px"; el.hidden = m < R0 || m > R1; });
+  const hh = isMobile() ? 36 : 52; // stessa altezza di un'ora della griglia (web/src/settimana/griglia.tsx)
+  document.querySelectorAll(".now").forEach((el) => { el.style.top = ((Math.min(Math.max(m, R0), R1) - R0) / 60) * hh + "px"; el.hidden = m < R0 || m > R1; });
 }
 setInterval(tickNow, 30000);
 
@@ -436,6 +443,7 @@ function evExtras(e) {
 }
 
 function showEvent(e, date) {
+  if (window.FJ_DETTAGLIO) return FJ_DETTAGLIO.evento(e, date); // Preact (web/src/dettaglio)
   state.evKey = null;
   $("ev-body").innerHTML = `<div class="et">${esc(NAME[e.owner] || "")} · ${dayLabel(date)}</div><h2>${esc(e.title)}</h2><p class="meta">${esc(e.time)}</p>` + evExtras(e)
     + (e.app && e.id && state.canConfirm && window.FAM && FAM.editChildEvent ? `<div class="cfm-row"><button type="button" class="btn" data-kidedit="${esc(e.id)}">${PENCIL}<span>${t("ev.edit")}</span></button></div>` : "")
@@ -446,6 +454,7 @@ function showEvent(e, date) {
 
 /** Dettaglio di un turno: chi lo copre e perche', la catena con lo stato di ognuno e, per gli adulti, il sostituto per quel giorno. */
 function showCoverage(key) {
+  if (window.FJ_DETTAGLIO) return FJ_DETTAGLIO.turno(key);
   const o = state.covOcc && state.covOcc[key];
   if (!o) return;
   state.evKey = key; // per ridisegnare il pannello dopo le modifiche in Famiglia
@@ -784,23 +793,27 @@ function renderProps() {
 function badges() {
   const n = unreadNews().length;
   const p = (state.props && state.props.items && state.me ? state.props.items.filter((x) => x.status === "pending" && x.by !== state.me).length : 0) + state.cal.filter((x) => !x.confirmed).length;
+  if (GUSCIO()) return dispatchEvent(new Event("fj:guscio")); // i numeri li legge Preact da badgeCounts()
   for (const [id, v] of [["badge-props", p], ["badge-inbox", unreadInbox() + n + helpForMe().length]]) { $(id).hidden = !v; $(id).textContent = v; }
 }
+const badgeCounts = () => ({ props: (state.props && state.props.items && state.me ? state.props.items.filter((x) => x.status === "pending" && x.by !== state.me).length : 0) + state.cal.filter((x) => !x.confirmed).length, inbox: unreadInbox() + unreadNews().length + helpForMe().length });
 
 function render() {
   document.body.dataset.view = state.view;
   document.body.dataset.tab = state.tab; // da 1200px le pagine senza calendario stanno al centro (styles.css)
   if (state.tab !== "week") document.querySelector("main").classList.remove("wide");
-  $("prev").hidden = $("next").hidden = state.tab !== "week";
+  if (!GUSCIO()) $("prev").hidden = $("next").hidden = state.tab !== "week";
   if (state.tab !== "week") { $("rail").innerHTML = ""; renderViewBar(); }
-  if (state.tab !== "week") { { const tl = { inbox: "InBox", props: t("tab.props"), family: t("tab.family") }[state.tab] || ""; setNavRange(tl, tl, 0); } $("today").hidden = true; }
-  document.querySelectorAll(".schede button").forEach((b) => b.setAttribute("aria-current", b.dataset.tab === state.tab ? "page" : "false"));
-  if (state.tab === "week" && state.week) renderWeek();
+  if (state.tab !== "week") { { const tl = { inbox: "InBox", props: t("tab.props"), family: t("tab.family") }[state.tab] || ""; setNavRange(tl, tl, 0); } if (!GUSCIO()) $("today").hidden = true; }
+  if (!GUSCIO()) document.querySelectorAll(".schede button").forEach((b) => b.setAttribute("aria-current", b.dataset.tab === state.tab ? "page" : "false"));
+  if (state.tab === "week" && state.week) renderWeek(); // titolo, intervallo, colonna laterale e barra delle viste; il corpo lo disegna Preact se la vista e' migrata
+  else if (window.FJ_MIGRATE && FJ_MIGRATE.has(state.tab)) { /* pagina gia' migrata a Preact: la disegna web/src/ponte.ts all'evento «fj:render» qui sotto */ }
   else if (state.tab === "inbox") renderInbox();
   else if (state.tab === "props") renderProps();
   else if (state.tab === "family" && window.FAM) FAM.render(); // pagina Famiglia (setup.js), dal menu
   badges();
   syncUrl();
+  dispatchEvent(new Event("fj:render")); // le pagine Preact (web/) si ridisegnano da qui
 }
 
 async function loadAll(onFirst) {
@@ -848,7 +861,18 @@ async function refreshAfterConfirm() {
   render();
 }
 
+function vaiPeriodo(d) {
+  if (usesDays()) state.dayOff += daysShown() * d; else state.offset += d;
+  state.week = null; return loadAll();
+}
+function vaiOggi() { state.dayOff = 0; state.offset = 0; state.week = null; return loadAll(); }
+function apriScheda(tab) {
+  if (tab !== state.tab && $("ev").open) $("ev").close(); // il pannello a destra non resta su un'altra scheda
+  if (tab === "family") return window.FAM && FAM.open("all");
+  state.tab = tab; if (state.tab === "inbox") state.inbox = null; /* dati freschi a ogni apertura */ if (state.tab === "week" && !state.week) return loadAll(); return render();
+}
 document.addEventListener("click", async (ev) => {
+  if (AZIONI()) return; // con il bundle: web/src/azioni.ts
   // righe di Elenco e InBox: un tocco ovunque sulla riga apre il dettaglio, come nella griglia
   const wod = ev.target.closest("[data-wod]"); // tocco sull'intestazione del giorno: orario straordinario (anche senza fascia standard)
   if (wod && !ev.target.closest("[data-wo]") && window.FAM && FAM.pickDay) return FAM.pickDay(wod.dataset.wod);
@@ -862,15 +886,11 @@ document.addEventListener("click", async (ev) => {
   if (bt.id === "kid-new") return window.FAM && FAM.newChildEvent && FAM.newChildEvent(state.week && state.week.days ? (state.week.days.find((d) => d.today) || state.week.days[0]).date : new Date().toLocaleDateString("sv-SE"));
   if (bt.id === "retry") return loadAll();
   if (bt.id === "login-go") return window.SUPA && SUPA.login();
-  if (bt.id === "prev" || bt.id === "next") {
-    const d = bt.id === "next" ? 1 : -1;
-    if (usesDays()) state.dayOff += daysShown() * d; else state.offset += d;
-    state.week = null; return loadAll();
+  if (!GUSCIO()) { // con il bundle questi pulsanti li gestisce il guscio Preact (stesse funzioni, esposte in FJ_APP)
+    if (bt.id === "prev" || bt.id === "next") return vaiPeriodo(bt.id === "next" ? 1 : -1);
+    if (bt.id === "today") return vaiOggi();
+    if (bt.dataset.tab) return apriScheda(bt.dataset.tab);
   }
-  if (bt.id === "today") { state.dayOff = 0; state.offset = 0; state.week = null; return loadAll(); }
-  if (bt.dataset.tab && bt.dataset.tab !== state.tab && $("ev").open) $("ev").close(); // il pannello a destra non resta su un'altra scheda
-  if (bt.dataset.tab === "family") return window.FAM && FAM.open("all");
-  if (bt.dataset.tab) { state.tab = bt.dataset.tab; if (state.tab === "inbox") state.inbox = null; /* dati freschi a ogni apertura */ if (state.tab === "week" && !state.week) return loadAll(); return render(); }
   if (bt.classList.contains("dayhead")) {
     const day = bt.closest(".day"), d = day.dataset.date, isOpen = day.classList.toggle("open");
     state.open.delete(d); state.open.delete("-" + d);
@@ -1039,6 +1059,7 @@ document.addEventListener("click", async (ev) => {
 });
 
 $("propose").addEventListener("submit", async (ev) => {
+  if (AZIONI()) return; // con il bundle: web/src/azioni.ts
   ev.preventDefault();
   const data = Object.fromEntries(new FormData(ev.target)), btn = ev.target.querySelector("[type=submit]");
   if (btn.disabled) return; // doppio clic / doppio Invio: una proposta sola
@@ -1052,11 +1073,12 @@ $("propose").addEventListener("submit", async (ev) => {
 });
 
 document.addEventListener("toggle", (ev) => {
+  if (AZIONI()) return; // con il bundle: web/src/azioni.ts
   const c = ev.target.classList;
   if (c && c.contains("rsv")) state.rsvOpen = ev.target.open;
   else if (c && c.contains("gone") && !c.contains("readfold")) state.goneOpen = ev.target.open;
 }, true);
-matchMedia("(max-width: 700px)").addEventListener("change", () => { state.week = null; loadAll(); });
+matchMedia("(max-width: 700px)").addEventListener("change", () => { if (AZIONI()) return; state.week = null; loadAll(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 loadAll();
 
@@ -1083,7 +1105,7 @@ loadAll();
   const htmlFor = (week, d) => {
     const keep = { week: state.week, alerts: state.alerts, offset: state.offset, dayOff: state.dayOff, laid: state.laid, covOcc: state.covOcc, covIn: state.covIn, evReg: state.evReg };
     const n = state.evReg ? state.evReg.length : 0;
-    try { shift(d); state.week = week; state.alerts = []; return calOnly(weekHtml().replace(/\sid="[^"]*"/g, "")); } // niente id doppi (es. #now)
+    try { shift(d); state.week = week; state.alerts = []; return calOnly((window.FJ_MIGRATE && FJ_MIGRATE.has("week") && window.FJ_SETTIMANA && FJ_SETTIMANA.pronta() ? FJ_SETTIMANA.anteprima() : weekHtml()).replace(/\sid="[^"]*"/g, "")); } // niente id doppi (es. #now)
     finally { Object.assign(state, keep); if (state.evReg) state.evReg.length = n; }
   };
   /** Scarica i periodi accanto; con force si rinfrescano, ma quelli gia' pronti restano usabili nel frattempo. */
@@ -1182,6 +1204,7 @@ loadAll();
   // e una volta deciso che e' orizzontale si blocca lo scorrimento della pagina con preventDefault.
   const pt = (e) => { for (const t of e.changedTouches) if (t.identifier === id) return t; return null; };
   view.addEventListener("touchstart", (e) => {
+    if (window.FJ_SWIPE) return; // con il bundle: web/src/hooks/useSwipe.tsx
     if (e.touches.length > 1) return abort(false); // un secondo dito (zoom): il gesto si annulla
     if (phase !== "idle" || state.tab !== "week" || !free(e)) return;
     clean(); // per sicurezza: si parte sempre da pulito
@@ -1234,14 +1257,16 @@ loadAll();
 /* ---------- Viste (Giorno / 3 giorni / Settimana / Elenco), colonna laterale e pannello di dettaglio ---------- */
 const isWide = () => matchMedia("(min-width: 1200px)").matches;
 function openEv() {
+  if (ROUTER()) return FJ_ROUTER.apriEv();
   if (isWide()) { if (!$("ev").open) $("ev").show(); } else $("ev").showModal();
-  if (!evPushed && urlReady) { history.pushState({ ov: "ev" }, "", location.href); evPushed = true; } // Indietro (Android) chiude il dettaglio
+  if (!RT.evPushed && RT.urlReady) { history.pushState({ ov: "ev" }, "", location.href); RT.evPushed = true; } // Indietro (Android) chiude il dettaglio
 }
 function viewSeg(cls) {
   const list = isMobile() ? VIEWS.filter(([k]) => k !== "1") : VIEWS;
   return `<div class="seg ${cls || ""}" role="group" aria-label="${t("view.group")}">${list.map(([k, l]) => `<button data-vmode="${k}" aria-pressed="${curMode() === k}">${l}</button>`).join("")}</div>`;
 }
 function renderViewBar() {
+  if (GUSCIO()) return dispatchEvent(new Event("fj:guscio")); // barra e tendina delle viste: Preact
   const el = $("viewbar"), vd = $("viewdrop");
   el.hidden = state.tab !== "week";
   el.innerHTML = state.tab === "week" ? (isMobile() ? VIEWS.filter(([k]) => k !== "1") : []).map(([k, l]) => `<button data-vmode="${k}" aria-pressed="${curMode() === k}">${l}</button>`).join("") : "";
@@ -1251,6 +1276,7 @@ function renderViewBar() {
     : "";
 }
 document.addEventListener("click", (ev) => {
+  if (GUSCIO()) return;
   const b = ev.target.closest("[data-vd]"), menu = document.querySelector(".vd-menu");
   if (b && menu) { menu.hidden = !menu.hidden; b.setAttribute("aria-expanded", String(!menu.hidden)); return; }
   if (menu && !menu.hidden) { menu.hidden = true; const bb = document.querySelector("[data-vd]"); if (bb) bb.setAttribute("aria-expanded", "false"); }
@@ -1277,6 +1303,7 @@ function goToDate(isoDate) {
 function renderRail(w) {
   const el = $("rail");
   if (!w || state.tab !== "week") { el.innerHTML = ""; return; }
+  if (window.FJ_MIGRATE && FJ_MIGRATE.has("week") && window.FJ_SETTIMANA && FJ_SETTIMANA.pronta()) return FJ_SETTIMANA.colonna(w); // la disegna Preact (web/src/settimana/colonna.tsx)
   const first = new Date(w.first + "T12:00"), last = new Date(first.getTime() + (w.days.length - 1) * 864e5);
   const m = new Date(first.getFullYear(), first.getMonth() + state.railMo, 1);
   const lead = (m.getDay() + 6) % 7, dim = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
@@ -1294,6 +1321,7 @@ function renderRail(w) {
     <div class="rt">${t("rail.people")}</div>${people}`;
 }
 document.addEventListener("click", (ev) => {
+  if (AZIONI()) return;
   const t = ev.target.closest("button");
   if (!t) return;
   if (t.dataset.go) return goToDate(t.dataset.go);
@@ -1308,12 +1336,12 @@ document.addEventListener("click", (ev) => {
 document.body.classList.toggle("norail", localStorage.getItem("railOff") === "1");
 /* Il pannello di dettaglio (da 1200px non e' modale) si chiude con un clic in un punto vuoto. */
 document.addEventListener("click", (ev) => {
-  if (!$("ev").open || !isWide()) return;
+  if (AZIONI() || !$("ev").open || !isWide()) return;
   if (ev.target.closest("#ev, .gev, .gi, [data-reg], [data-cov], button, a, input, select, textarea, summary, label, dialog, .menu, .vd-menu")) return;
   $("ev").close();
 });
 document.addEventListener("click", (ev) => {
-  const t = ev.target.closest("[data-rail]");
+  const t = !GUSCIO() && ev.target.closest("[data-rail]");
   if (!t) return;
   const off = document.body.classList.toggle("norail");
   localStorage.setItem("railOff", off ? "1" : "0");
@@ -1322,6 +1350,7 @@ document.addEventListener("click", (ev) => {
 /* Tastiera: Invio nei campi di «Ci sono io» (ora di uscita, nota) = premere «Ci sono io» o salvare la modifica;
    Invio nella nota di un conflitto = spunta «Gestito»; Esc chiude anche il pannello a destra (da 1200px non e' modale). */
 document.addEventListener("keydown", (ev) => {
+  if (AZIONI()) return;
   const el = ev.target;
   if (ev.key === "Enter" && !ev.isComposing && el instanceof HTMLInputElement) {
     const box = el.closest(".cov-force"), tr = el.classList.contains("rnote") && el.closest("tr");
@@ -1329,7 +1358,7 @@ document.addEventListener("keydown", (ev) => {
     if (b && !b.disabled) { ev.preventDefault(); b.click(); }
     return;
   }
-  const vd = document.querySelector(".vd-menu:not([hidden])"); // tendina delle viste: Esc la chiude e il fuoco torna al pulsante
+  const vd = GUSCIO() ? null : document.querySelector(".vd-menu:not([hidden])"); // tendina delle viste: Esc la chiude e il fuoco torna al pulsante
   if (ev.key === "Escape" && vd) { vd.hidden = true; const bb = document.querySelector("[data-vd]"); if (bb) { bb.setAttribute("aria-expanded", "false"); bb.focus(); } return; }
   if (ev.key !== "Escape" || !$("ev").open || !$("menu").hidden) return;
   let modal = false; try { modal = !!document.querySelector("dialog[open]:modal"); } catch { /* :modal non supportato */ }
@@ -1337,14 +1366,16 @@ document.addEventListener("keydown", (ev) => {
 });
 /* «Ci sono io» gia' attivo: cambiando ora o nota compare la spunta per salvare. */
 document.addEventListener("input", (ev) => {
+  if (AZIONI()) return;
   const box = ev.target.closest && ev.target.closest(".cov-force.mine"), s = box && box.querySelector(".cov-save");
   if (s) s.hidden = false;
 });
 
 /* Modifiche in Famiglia (turni, routine, persone...): la settimana si aggiorna da sola, senza ricaricare la pagina. */
 /* Impegni dei figli creati o modificati nell'app (setup.js): si rilegge la settimana. */
-document.addEventListener("events-changed", () => { if ($("ev").open) $("ev").close(); state.week = null; loadAll(); });
+document.addEventListener("events-changed", () => { if (AZIONI()) return; if ($("ev").open) $("ev").close(); state.week = null; loadAll(); });
 document.addEventListener("fam-changed", async () => {
+  if (AZIONI()) return;
   try { state.cov = window.FAM && window.COVERAGE ? await FAM.coverageInput() : null; } catch { state.cov = null; }
   if (state.tab === "week" && state.week) render();
   // pannello del turno aperto: si aggiorna (chi copre, giorni, ora); se il turno non c'e' piu' in quel giorno si chiude
@@ -1359,19 +1390,22 @@ document.addEventListener("fam-changed", async () => {
 const IB_SLUG = { day: "giorni", week: "settimana", news: "novita", hist: "storico" };
 const IB_OLD = { day: "day", week: "week" };
 const TAB_SLUG = { week: "settimana", inbox: "inbox", props: "proposte", family: "famiglia" };
-let urlReady = false, evPushed = false, skipPop = 0;
+const RT = { urlReady: false, evPushed: false, skipPop: 0 }; // condiviso con il router Preact (web/src/router.ts)
+const AZIONI = () => !!window.FJ_AZIONI; // click, tastiera e moduli delegati: web/src/azioni.ts
+const ROUTER = () => !!window.FJ_ROUTER; // con il bundle indirizzi e voce di cronologia del dettaglio li gestisce Preact
 function hashFor() {
   if (state.tab === "inbox") return "#inbox/" + IB_SLUG[inboxTab()];
   if (state.tab === "family") return window.FAM && FAM.getMode() === "wizard" ? "#famiglia/guida" : "#famiglia";
   return "#" + (TAB_SLUG[state.tab] || "settimana");
 }
 function syncUrl(replace) {
+  if (ROUTER()) return FJ_ROUTER.syncUrl(replace);
   const h = hashFor();
-  if (h === location.hash) { urlReady = true; return; }
+  if (h === location.hash) { RT.urlReady = true; return; }
   const url = location.pathname + location.search + h;
-  if (!urlReady || replace || evPushed) { evPushed = false; history.replaceState(null, "", url); } // la voce del dettaglio diventa la nuova pagina
+  if (!RT.urlReady || replace || RT.evPushed) { RT.evPushed = false; history.replaceState(null, "", url); } // la voce del dettaglio diventa la nuova pagina
   else history.pushState(null, "", url);
-  urlReady = true;
+  RT.urlReady = true;
 }
 /** Porta lo stato sulla pagina dell'indirizzo. Vero se va ridisegnata. */
 function openFromHash() {
@@ -1390,18 +1424,22 @@ function openFromHash() {
     const m = sub === "guida" ? "wizard" : "all";
     if (m !== FAM.getMode() || changed) { FAM.setMode(m); changed = true; }
   }
-  state.tab = tab; urlReady = true;
+  state.tab = tab; RT.urlReady = true;
   canon(); // alias e indirizzi parziali diventano quelli canonici, senza nuove voci
   if (changed && $("ev").open) $("ev").close();
   return changed;
 }
 const goRoute = () => { if (state.tab === "week" && !state.week) loadAll(); else render(); };
 openFromHash();
-addEventListener("hashchange", () => { if (openFromHash()) goRoute(); });
+addEventListener("hashchange", () => { if (ROUTER()) return; if (openFromHash()) goRoute(); });
 addEventListener("popstate", () => {
-  if (skipPop) { skipPop--; return; }
-  if (evPushed) { evPushed = false; if ($("ev").open) $("ev").close(); return; } // Indietro chiude il dettaglio
+  if (ROUTER()) return;
+  if (RT.skipPop) { RT.skipPop--; return; }
+  if (RT.evPushed) { RT.evPushed = false; if ($("ev").open) $("ev").close(); return; } // Indietro chiude il dettaglio
   if (openFromHash()) goRoute();
 });
-$("ev").addEventListener("close", () => { if (evPushed) { evPushed = false; skipPop++; history.back(); } }); // chiuso a mano: toglie la sua voce
-navigator.serviceWorker && navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.type === "open" && typeof e.data.hash === "string") { location.hash = e.data.hash; } });
+$("ev").addEventListener("close", () => { if (ROUTER()) return; if (RT.evPushed) { RT.evPushed = false; RT.skipPop++; history.back(); } }); // chiuso a mano: toglie la sua voce
+navigator.serviceWorker && navigator.serviceWorker.addEventListener("message", (e) => { if (ROUTER()) return; if (e.data && e.data.type === "open" && typeof e.data.hash === "string") { location.hash = e.data.hash; } });
+
+/** Ponte verso la nuova app (web/src/ponte.ts): dati e funzioni della PWA classica, in sola lettura per le pagine Preact. */
+window.FJ_APP = { state, NAME, dayLabel, clashRow, render, $, api, badges, regEv, OWN, isoWeek, curMode, isMobile, VIEWS, badgeCounts, RT, daysShown, loadAll, fetchWeek, refreshAfterConfirm, renderRail, vaiPeriodo, vaiOggi, apriScheda, applyMode, kidKeys, registerKids, atStart, gridSpan, usesDays };
