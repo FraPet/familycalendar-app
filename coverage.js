@@ -18,6 +18,9 @@
 // Puo' scavalcare la mezzanotte (turno alle 00:10 con 20 minuti di tragitto: dalle 23:50 del giorno prima).
 // - Catena: «Ci sono io» di quel giorno (0017) se c'e', poi la sostituzione decisa per quel giorno (0016), poi il
 // responsabile principale (position piu' bassa), poi i sostituti in ordine. Copre il primo libero.
+// - «Rimuovi assegnatario» (0030): una persona tolta da quel turno in quel giorno resta nella catena (motivo «skipped»)
+// ma non copre: si passa al successivo o il turno resta scoperto. Vale anche sulla sostituzione del giorno; non vale
+// su chi ha detto «Ci sono io» quel giorno (lo dice la persona stessa: la sua parola vale piu' della rimozione).
 // - «Ci sono io» (forzatura, solo un adulto per se'): i suoi impegni non lo rendono occupato ma restano come conflitto
 // gestito («conflitto con Git Basics 10:00-17:00, gestito»); con l'ora di uscita gli impegni finiscono a quell'ora (se esce
 // prima della finestra il conflitto sparisce). Un altro turno sovrapposto che copre gia' resta segnalato («copre gia'»).
@@ -63,6 +66,8 @@
 
 /** «Ci sono io» per un solo giorno (tabella slot_forcings, 0017): un adulto copre anche se il calendario lo da' occupato.
  * leavesAt "HH:MM" locale del giorno del turno: i suoi impegni finiscono a quell'ora. Solo quelle attive. */
+
+/** «Rimuovi assegnatario» per un solo giorno (tabella slot_skips, 0030): quella persona non copre quel turno quel giorno. */
 
 /** Evento nel formato del motore di notifiche (EventSnapshot), gia' con lo stato effettivo dell'app (overlay). */
 
@@ -318,11 +323,17 @@ function computeCoverage(input, first, days) {
     }
     const chain = [];
     for (const w of [fw, ov, ...base]) if (w && !chain.some((z) => whoKey(z) === whoKey(w))) chain.push(w);
+    // rimossi per quel giorno (0030): restano visibili nella catena ma non coprono
+    const skipped = new Set((input.skips || []).filter((x) => x.slotId === o.slot.id && x.date === o.date).map((x) => whoKey(whoOf(x))).filter((k) => !!k));
     const checks = [];
     let chosen = null;
     for (const w of chain) {
-      const f = !!fw && whoKey(w) === whoKey(fw);
-      const c = check(input, o, w, !!ov && whoKey(w) === whoKey(ov), people, f ? { leave } : undefined);
+      const f = !!fw && whoKey(w) === whoKey(fw), isOv = !!ov && whoKey(w) === whoKey(ov);
+      if (!f && skipped.has(whoKey(w))) {
+        checks.push({ who: w, override: isOv, forced: false, free: false, tentative: false, reasons: [{ code: "skipped", who: w }] });
+        continue;
+      }
+      const c = check(input, o, w, isOv, people, f ? { leave } : undefined);
       checks.push(c);
       if (!chosen && c.free) chosen = c;
     }
@@ -361,7 +372,8 @@ function computeCoverage(input, first, days) {
 }
 
 /** Chi potrebbe coprire quel turno in quel giorno (per la scelta di un sostituto): componenti adulti e ragazzi (non il
- * figlio del turno) e figure di supporto, ciascuno valutato come se fosse la sostituzione del giorno. */
+ * figlio del turno) e figure di supporto, ciascuno valutato come se fosse la sostituzione del giorno (senza la sua
+ * eventuale rimozione di quel giorno: sceglierlo la toglie). */
 function possibleSubstitutes(input, slotId, date) {
   const slot = input.slots.find((s) => s.id === slotId);
   if (!slot) return [];
@@ -375,7 +387,8 @@ function possibleSubstitutes(input, slotId, date) {
   const out = [];
   for (const who of pool) {
     const overrides = [...others, { slotId, date, memberId: who.type === "member" ? who.id : null, supportId: who.type === "support" ? who.id : null }];
-    const occ = computeCoverage({ ...input, overrides, forcings }, date, 1).find((o) => o.slotId === slotId && o.date === date);
+    const skips = (input.skips || []).filter((x) => !(x.slotId === slotId && x.date === date && whoKey(whoOf(x)) === whoKey(who)));
+    const occ = computeCoverage({ ...input, overrides, forcings, skips }, date, 1).find((o) => o.slotId === slotId && o.date === date);
     if (occ) out.push({ who, occurrence: occ });
   }
   return out;
@@ -401,6 +414,7 @@ const COVERAGE_TEXT = {
     forced: "conflitto con {title} {when}, gestito",
     work: "{who} è al lavoro {from}-{to}{label}",
     away: "{who} non è disponibile {period}{label}",
+    skipped: "{who} non c'è",
   },
   workTitle: "lavoro", awayTitle: "non disponibile", dayHours: "orario del giorno",
   // interfaccia (PWA)

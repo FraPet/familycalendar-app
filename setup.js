@@ -3,7 +3,8 @@
    Se la migrazione non e' ancora online (o senza accesso) resta un'Anteprima con dati SOLO su questo dispositivo:
    non scrive nulla nel database. Modificano solo gli adulti (lo impone anche la RLS). Da qui la Settimana prende anche i
    dati per la riga «Copertura» (motore in coverage.js) e salva le sostituzioni di un giorno (slot_substitutions, 0016)
-   e il «Ci sono io» di un adulto per un giorno (slot_forcings, 0017).
+   e il «Ci sono io» di un adulto per un giorno (slot_forcings, 0017) e le persone tolte da un turno per un giorno
+   («Rimuovi assegnatario», slot_skips, 0030).
    Si carica prima di app.js: usa le sue funzioni (state, render, NAME) solo quando viene chiamato. */
 (() => {
   const DAYS = t("rail.dows").split(","); // 1 = lunedi' ... 7 = domenica (ISO, come nel database)
@@ -91,13 +92,14 @@
       const res = await Promise.all([sb.from("members").select("id,name,role,color,user_id,email,created_at"),
         sb.from("calendars").select("id,name,display_name,owner_member_id,kind,created_at"), ...TABLES.map((t) => sb.from(t).select("*")),
         sb.from("families").select("timezone").eq("id", row.family_id), sb.from("slot_substitutions").select("*"), sb.from("slot_forcings").select("*"),
-        sb.from("member_work_hours").select("*"), sb.from("member_unavailability").select("*"), sb.from("member_work_overrides").select("*"), sb.from("help_requests").select("*"), sb.from("member_location_days").select("*")]);
+        sb.from("member_work_hours").select("*"), sb.from("member_unavailability").select("*"), sb.from("member_work_overrides").select("*"), sb.from("help_requests").select("*"), sb.from("member_location_days").select("*"), sb.from("slot_skips").select("*")]);
       d.members = must(res[0]); d.calendars = must(res[1]);
       TABLES.forEach((t, i) => { d[t] = must(res[i + 2]); });
-      const [tz, subs, forc, wh, un, wo, hr, ld] = res.slice(TABLES.length + 2);
+      const [tz, subs, forc, wh, un, wo, hr, ld, skp] = res.slice(TABLES.length + 2);
       d.timezone = (!tz.error && tz.data[0] && tz.data[0].timezone) || "Europe/Rome";
       d.slot_substitutions = subs.error ? null : subs.data; // null = migrazione 0016 non ancora online
       d.slot_forcings = forc.error ? null : forc.data; // null = migrazione 0017 non ancora online
+      d.slot_skips = skp.error ? null : skp.data; // null = migrazione 0030 non ancora online
       d.member_work_hours = wh.error ? null : wh.data; // null = migrazione 0019 non ancora online
       d.member_unavailability = un.error ? null : un.data;
       d.member_work_overrides = wo.error ? null : wo.data; // null = migrazione 0020 non ancora online
@@ -118,6 +120,12 @@
       if (!who) return must(await sb.from("slot_substitutions").delete().eq("slot_id", slot).eq("on_date", date));
       must(await sb.from("slot_substitutions").upsert({ slot_id: slot, family_id: fam(), on_date: date,
         member_id: who.type === "member" ? who.id : null, support_id: who.type === "support" ? who.id : null }, { onConflict: "slot_id,on_date" }));
+    },
+    async setSkip(slot, date, who, on) { // «Rimuovi assegnatario» per un giorno: on = togli, altrimenti rimetti
+      const col = who.type === "member" ? "member_id" : "support_id";
+      if (!on) return must(await sb.from("slot_skips").delete().eq("slot_id", slot).eq("on_date", date).eq(col, who.id));
+      const r = await sb.from("slot_skips").insert({ slot_id: slot, family_id: fam(), on_date: date, [col]: who.id });
+      if (r.error && r.error.code !== "23505") must(r); // 23505: gia' tolta (doppio tocco o altro dispositivo)
     },
     async setForce(slot, date, data) { // «Ci sono io» a nome proprio; data nullo = annulla (la riga resta per l'avviso)
       const me = F.d.me.member_id;
@@ -212,6 +220,13 @@
       this.mut((d) => {
         d.slot_substitutions = (d.slot_substitutions || []).filter((z) => !(z.slot_id === slot && z.on_date === date));
         if (who) d.slot_substitutions.push({ id: uuid(), slot_id: slot, on_date: date, member_id: who.type === "member" ? who.id : null, support_id: who.type === "support" ? who.id : null });
+      });
+    },
+    async setSkip(slot, date, who, on) {
+      this.mut((d) => {
+        const col = who.type === "member" ? "member_id" : "support_id";
+        d.slot_skips = (d.slot_skips || []).filter((z) => !(z.slot_id === slot && z.on_date === date && z[col] === who.id));
+        if (on) d.slot_skips.push({ id: uuid(), slot_id: slot, on_date: date, member_id: who.type === "member" ? who.id : null, support_id: who.type === "support" ? who.id : null });
       });
     },
     async askHelp(slot, date, recipient) {
@@ -1085,7 +1100,8 @@
       const hh = (t) => String(t || "").slice(0, 5);
       return {
         demo: F.demo, canSub: isAdult() && (F.demo || d.slot_substitutions !== null), subsOnline: F.demo || d.slot_substitutions !== null,
-        canForce: isAdult() && (F.demo || d.slot_forcings !== null), stepOnline: isAdult() && (F.demo || d.member_unavailability !== null), forceOnline: F.demo || d.slot_forcings !== null, me: d.me ? d.me.member_id : null,
+        canForce: isAdult() && (F.demo || d.slot_forcings !== null), stepOnline: isAdult() && (F.demo || d.member_unavailability !== null), forceOnline: F.demo || d.slot_forcings !== null,
+        canSkip: isAdult() && (F.demo || (d.slot_skips != null)), me: d.me ? d.me.member_id : null,
         // «Chiedi aiuto» (0021): gli altri adulti con account a cui chiedere, e le richieste aperte
         helpOnline: F.demo || (d.help_requests !== null && d.slot_forcings !== null),
         helpAdults: d.members.filter((m) => m.role === "adult" && d.me && m.id !== d.me.member_id && (F.demo || m.user_id)).map((m) => ({ id: m.id, name: m.name })),
@@ -1104,11 +1120,16 @@
           exceptions: d.slot_exceptions.map((e) => ({ slotId: e.slot_id || null, startsOn: e.starts_on, endsOn: e.ends_on })),
           overrides: (d.slot_substitutions || []).map((o) => ({ slotId: o.slot_id, date: o.on_date, memberId: o.member_id || null, supportId: o.support_id || null })),
           forcings: (d.slot_forcings || []).filter((f) => !f.cancelled_at).map((f) => ({ slotId: f.slot_id, date: f.on_date, memberId: f.member_id, leavesAt: f.leaves_at ? hh(f.leaves_at) : null, note: f.note || "" })),
+          skips: (d.slot_skips || []).map((x) => ({ slotId: x.slot_id, date: x.on_date, memberId: x.member_id || null, supportId: x.support_id || null })),
         },
       };
     },
     /** Sostituzione per un giorno (who = {type, id} oppure null per togliere). */
     async substitute(slotId, date, who) { await api().setSub(slotId, date, who); await F.reload(); document.dispatchEvent(new Event("fam-changed")); },
+    /** «Rimuovi assegnatario» per un giorno (who = {type, id}; on = togli, false = rimetti nella catena). */
+    async skip(slotId, date, who, on) { await api().setSkip(slotId, date, who, !!on); await F.reload(); document.dispatchEvent(new Event("fam-changed")); },
+    /** Persona tolta da quel turno in quel giorno? */
+    skipped(slotId, date, who) { const col = who.type === "member" ? "member_id" : "support_id"; return !!(F.d && (F.d.slot_skips || []).some((x) => x.slot_id === slotId && x.on_date === date && x[col] === who.id)); },
     /** «Ci sono io» per un giorno (data = {leavesAt, note} oppure null per annullare). */
     async force(slotId, date, data) { await api().setForce(slotId, date, data); await F.reload(); },
     /** «Chiedi aiuto» su un turno scoperto (recipient = id dell'adulto). */

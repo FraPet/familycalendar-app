@@ -1060,6 +1060,19 @@ button.cov-ck:hover { background: color-mix(in srgb, var(--ink) 6%, var(--panel)
 /* «Non ci sono» */
 .cov-step { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cfm.step-out { border-color: var(--red); color: var(--red); }
+/* «Rimuovi assegnatario» (0030): tasto a destra della persona nella catena; premuto = tolta per questo giorno */
+.cov-row { display: grid; grid-template-columns: 1fr auto; align-items: stretch; border-top: 1px solid var(--line); background: var(--panel); }
+.cov-row > .cov-ck { border-top: 0; min-width: 0; }
+.cov-pickd > .cov-chain > .cov-row:first-child { border-top: 0; }
+.cfm.cov-skip { border: 0; border-left: 1px solid var(--line); padding: 5px 10px; }
+.cfm.cov-skip svg { color: var(--red); }
+.cfm.cov-skip[aria-pressed="true"] { background: var(--red); color: #fff; }
+.cfm.cov-skip[aria-pressed="true"] svg, .cfm.cov-skip[aria-pressed="true"] small { color: #fff; }
+.cov-ck.out .fm-who { text-decoration: line-through; }
+/* la scritta solo se la catena e' larga (dialogo ampio); nel pannello laterale e su telefono icona con title/aria-label */
+.cov-chain { container-type: inline-size; }
+.cfm.cov-skip small { display: none; }
+@container (min-width: 440px) { .cfm.cov-skip small { display: inline; } }
 
 /* dettaglio evento: campi in piu' di Google (luogo, videochiamata, partecipanti, descrizione) */
 .evxs { display: grid; gap: 6px; margin: 8px 0 10px; }
