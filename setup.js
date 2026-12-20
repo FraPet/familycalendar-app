@@ -1,5 +1,6 @@
-/* Famiglia: scheda iniziale guidata e pagina di gestione (componenti, figure di supporto, auto, routine dei figli,
-   turni critici con responsabile e sostituti, eccezioni, nomi dei calendari). Dati da Supabase (migrazioni 0012-0013).
+/* Famiglia: dati e scritture della pagina Famiglia (componenti, figure di supporto, auto, routine dei figli, turni critici con
+   responsabile e sostituti, eccezioni, nomi dei calendari). La pagina e i moduli li disegna il bundle (web/src/pagine/Famiglia.tsx,
+   web/src/moduli/), che legge da FAM.vista() e scrive con FAM.ponte(). Dati da Supabase (migrazioni 0012-0013).
    Se la migrazione non e' ancora online (o senza accesso) resta un'Anteprima con dati SOLO su questo dispositivo:
    non scrive nulla nel database. Modificano solo gli adulti (lo impone anche la RLS). Da qui la Settimana prende anche i
    dati per la riga «Copertura» (motore in coverage.js) e salva le sostituzioni di un giorno (slot_substitutions, 0016)
@@ -7,7 +8,6 @@
    («Rimuovi assegnatario», slot_skips, 0030).
    Si carica prima di app.js: usa le sue funzioni (state, render, NAME) solo quando viene chiamato. */
 (() => {
-  const DAYS = t("rail.dows").split(","); // 1 = lunedi' ... 7 = domenica (ISO, come nel database)
   const PALETTE = ["#1d3fbb", "#d1417f", "#0f766e", "#c2410c", "#7c3aed", "#15803d", "#b45309", "#475569"];
   const KNOWN = { francesco: "var(--f)", alice: "var(--a)" };
   const TABLES = ["support_people", "support_availability", "vehicles", "routines", "critical_slots", "slot_assignees", "slot_exceptions"];
@@ -70,7 +70,6 @@
   const COVT = () => (window.COVERAGE ? COVERAGE.COVERAGE_TEXT : { ui: { example: "Esempio" } });
   const F = { st: "idle", demo: localStorage.getItem("famDemoOn") === "1", mode: "all", step: 0, d: null, err: "" };
   const empty = () => ({ family: null, me: null, members: [], calendars: [], member_work_hours: [], member_unavailability: [], member_work_overrides: [], member_location_days: [], ...Object.fromEntries(TABLES.map((t) => [t, []])) });
-  const byCreated = (a, b) => String(a.created_at || "").localeCompare(String(b.created_at || ""));
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "x" + Date.now() + Math.random().toString(16).slice(2));
 
   /* ---------- dati: Supabase ---------- */
@@ -299,20 +298,9 @@
   const whoM = (m, big, full) => (m ? `<i class="fm-who${big ? " big" : ""}${full ? " full" : ""}" style="--o:${memberColor(m)}" title="${x(m.name)}">${x(full ? m.name : ini(m.name))}</i>` : "");
   const whoS = (s, big, full) => (s ? `<i class="fm-who sup${big ? " big" : ""}${full ? " full" : ""}" style="--o:${supColor(s)}" title="${x(s.name)}">${x(full ? s.name : ini(s.name))}</i>` : "");
   const t5 = (t) => String(t || "").slice(0, 5);
-  const daysHtml = (ds) => `<span class="fm-days" aria-label="${t("fam.days")}">${DAYS.map((l, i) => `<i class="${(ds || []).includes(i + 1) ? "on" : ""}">${l}</i>`).join("")}</span>`;
-  const dmy = (iso) => { const [, m, d] = String(iso).split("-"); return `${d}/${m}`; };
-  const range = (a, b) => (a === b ? dmy(a) : `${dmy(a)}–${dmy(b)}`);
-  const tag = (ic, txt, cls = "") => `<span class="fm-tag ${cls}">${ic || ""}${txt != null && txt !== "" ? `<b>${x(txt)}</b>` : ""}</span>`;
   const mem = (id) => F.d.members.find((m) => m.id === id);
   const sup = (id) => F.d.support_people.find((s) => s.id === id);
   const kids = () => F.d.members.filter((m) => m.role !== "adult");
-  const editBtn = (k, id) => (isAdult() ? `<button class="cfm fm-ed" data-fa="edit" data-k="${k}" data-id="${id}" aria-label="${t("common.edit")}" title="${t("common.edit")}">${IC.edit}</button>` : "");
-
-  /* ---------- sezioni ---------- */
-  function secFamily() {
-    const f = F.d.family;
-    return `<div class="fm-row"><span class="fm-big">${x(f.name)}</span>${editBtn("family", f.id)}</div>`;
-  }
   /** Orario di lavoro (fasce in cui non e' disponibile) e periodi di non disponibilita' di un adulto o ragazzo. */
   /** Lunedi' della settimana di una data AAAA-MM-GG (la 0024 vuole la prima settimana A come lunedi'). */
   const mondayOf = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number), t = new Date(Date.UTC(y, m - 1, d)); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
@@ -324,49 +312,7 @@
   const stepRow = (slotId, date) => { const s = F.d && F.d.critical_slots.find((z) => z.id === slotId), me = F.d && F.d.me && F.d.me.member_id; if (!s || !me) return null;
     const w = stepWin(s); return (F.d.member_unavailability || []).find((u) => u.member_id === me && u.from_date === date && u.to_date === date && String(u.note || "").startsWith(STEP) && t5(u.from_time) === w[0] && t5(u.to_time) === w[1]) || null; };
   const workOf = (mid) => (F.d.member_work_hours || []).filter((w) => w.member_id === mid).sort((a, b) => String(a.starts).localeCompare(String(b.starts)));
-  const awayOf = (mid) => (F.d.member_unavailability || []).filter((u) => u.member_id === mid && u.to_date >= new Date().toLocaleDateString("sv-SE")).sort((a, b) => a.from_date.localeCompare(b.from_date));
-  const dm = (iso) => { const [, m, d] = String(iso).split("-"); return `${d}/${m}`; };
-  function availHtml(m) {
-    if (F.d.member_work_hours === null) return "";
-    const kid = m.role !== "adult", wl = kid ? t("fam.school") : t("fam.atWork");
-    const work = workOf(m.id).map((w) => `<span class="fm-slotlet" title="${wl}${w.location === "home" ? t("fam.atHome") : w.location === "office" ? t("fam.atOffice") : ""}${w.week_parity ? t("fam.weeks", { p: w.week_parity }) : ""}">${kid ? ACT.school[1] : IC.work}${w.location === "home" ? IC.pHome : w.location === "office" ? IC.pOffice : ""}${daysHtml(w.weekdays)}<b>${t5(w.starts)}–${t5(w.ends)}</b>${w.week_parity ? `<em class="fm-parb">${w.week_parity}</em>` : ""}</span>`).join("");
-    const away = awayOf(m.id).map((u) => { const inner = `${IC.away}<b>${dm(u.from_date)}${u.to_date !== u.from_date ? "–" + dm(u.to_date) : ""}${u.from_time ? " " + t5(u.from_time) + "–" + t5(u.to_time) : ""}</b>`;
-      return isAdult() ? `<button type="button" class="fm-tag away" data-fa="edit" data-k="away" data-id="${u.id}" title="${x(u.note || t("fam.unavailable"))}">${inner}</button>`
-        : `<span class="fm-tag away" title="${x(u.note || t("fam.unavailable"))}">${inner}</span>`; }).join("");
-    const add = isAdult() && m.role !== "child" ? `<button class="cfm fm-ed" data-fa="edit" data-k="away" data-id="new:${m.id}" aria-label="${t("fam.unavailable")}" title="${t("fam.unavailableTip")}">${IC.away}${IC.plus}</button>` : "";
-    return `<div class="fm-avrow">${work}${away}${add}</div>`;
-  }
-  function secPeople() {
-    return F.d.members.slice().sort((a, b) => ["adult", "teen", "child"].indexOf(a.role) - ["adult", "teen", "child"].indexOf(b.role) || byCreated(a, b)).map((m) => {
-      const acc = m.user_id ? tag(IC.link, "", "ok") : m.email ? inviteTag(m) : "";
-      return `<div class="fm-row">${whoM(m, true)}<span class="fm-name">${x(m.name)}</span>${tag(ROLE[m.role][1], ROLE[m.role][0])}${acc}${editBtn("people", m.id)}</div>${availHtml(m)}`;
-    }).join("");
-  }
-  /** Invito: tratteggiato = in attesa, rosso = scaduto o rifiutato (si rinnova salvando di nuovo l'email). */
-  function inviteTag(m) {
-    if (!F.d.member_invites) return tag(IC.mail, "", "wait");
-    const p = F.d.member_invites.find((i) => i.member_id === m.id && Date.parse(i.expires_at) > Date.now());
-    return p ? `<span class="fm-tag wait" title="${t("prop.pending")}">${IC.mail}</span>` : `<span class="fm-tag bad" title="${t("fam.expired")}">${IC.mail}</span>`;
-  }
-  /** Inviti per me (account senza famiglia): famiglia, persona, chi invita; accetta o rifiuta. */
-  function invitesHtml() {
-    const list = (F.d && F.d.invites) || [];
-    if (!list.length) return "";
-    return list.map((i) => `<div class="card fm-invite"><div class="fm-h">${IC.mail}<h2>${x(i.family_name)}</h2></div>
-      <div class="fm-row"><i class="fm-who big" style="--o:${PALETTE[0]}" title="${x(i.member_name)}">${x(ini(i.member_name))}</i><span class="fm-name">${x(i.member_name)}${i.invited_by_name ? `<small>${x(i.invited_by_name)}</small>` : ""}</span>${tag((ROLE[i.member_role] || ROLE.adult)[1], (ROLE[i.member_role] || ROLE.adult)[0])}
-      <button class="cfm" data-fa="inv-no" data-id="${x(i.invite_id)}" aria-label="${t("prop.decline")}" title="${t("prop.decline")}">${IC.no}</button><button class="btn primary" data-fa="inv-yes" data-id="${x(i.invite_id)}" aria-label="${t("fam.accept")}" title="${t("fam.accept")}">${IC.check}</button></div>
-      <p class="form-error" role="alert"></p></div>`).join("");
-  }
   const availOf = (sid) => F.d.support_availability.filter((a) => a.support_id === sid);
-  function secSupport() {
-    return F.d.support_people.slice().sort(byCreated).map((s) => `<div class="fm-row">${whoS(s, true)}<span class="fm-name">${x(s.name)}${s.note ? `<small>${x(s.note)}</small>` : ""}</span>${tag("", SUPPORT_KIND[s.kind] || "")}
-      ${s.phone ? `<a class="fm-tag" href="tel:${x(s.phone.replace(/[^0-9+]/g, ""))}">${IC.phone}<b>${x(s.phone)}</b></a>` : ""}
-      <span class="fm-av">${availOf(s.id).map((a) => `<span class="fm-slotlet">${daysHtml(a.weekdays)}<b>${t5(a.starts)}–${t5(a.ends)}</b></span>`).join("")}</span>${editBtn("support", s.id)}</div>`).join("");
-  }
-  function secCars() {
-    return F.d.vehicles.slice().sort(byCreated).map((v) => `<div class="fm-row"><span class="fm-ic">${IC.car}</span><span class="fm-name">${x(v.name)}</span>${tag("", VEH_KIND[v.kind] || "")}
-      ${tag(IC.seat, String(v.seats))}${v.child_seats ? tag(IC.baby, String(v.child_seats)) : ""}${editBtn("cars", v.id)}</div>`).join("");
-  }
   /** Una routine non crea da sola il turno: se non ne ha, un pulsante lo propone (copia figlio, giorni, luogo e ora). */
   /** Routine senza turno: compare comunque come turno provvisorio, senza nessuno assegnato (quindi scoperto, in rosso). */
   const isOut = (r) => /usc|fine|ritiro|out/i.test(r.title || "");
@@ -380,59 +326,9 @@
   const draftSlots = (d) => d.routines.filter((r) => !covered(d, r)).map((r) => ({
     id: "r:" + r.id, child_id: r.child_id, kind: isOut(r) ? "school_out" : "school_in", label: "", weekdays: missingDays(d, r),
     at: routineAt(r), location: r.location || "", travel_minutes: 0, needs_car: false, vehicle_id: null, draft: true }));
-  function slotFromRoutine(rid) {
-    if (window.FJ_FORME) return FJ_FORME.turnoDaRoutine(rid); // con il bundle: definizione in web/src/moduli/definizioni.ts
-    const r = F.d.routines.find((z) => z.id === rid); if (!r) return;
-    const f = FORMS.slots(null); if (!f) return;
-    f.pick("routine", r.id); f.pick("activity", "school"); f.pick("direction", isOut(r) ? "out" : "in");
-    const miss = missingDays(F.d, r); if (miss.length) f.set("days", miss);
-  }
-  const hasSlot = (r) => covered(F.d, r);
-  const slotFromBtn = (r) => (isAdult() && !hasSlot(r) ? `<button class="cfm fm-ed fm-mk" data-fa="slotfrom" data-id="${r.id}" title="${t("fam.slotFrom")}" aria-label="${t("fam.slotFrom")}">${IC.plus}${IC.slot}</button>` : "");
-  function secRoutine() {
-    return kids().map((k) => {
-      const rs = F.d.routines.filter((r) => r.child_id === k.id).sort((a, b) => String(a.starts).localeCompare(String(b.starts)));
-      if (!rs.length) return "";
-      return `<div class="fm-group">${whoM(k, true)}<div class="fm-glist">${rs.map((r) => `<div class="fm-row">${daysHtml(r.weekdays)}<b class="fm-time">${t5(r.starts)}–${t5(r.ends)}</b><span class="fm-name">${x(r.title)}${r.location ? `<small>${x(r.location)}</small>` : ""}</span>${editBtn("routine", r.id)}</div>`).join("")}</div></div>`;
-    }).join("");
-  }
   const chainOf = (sid) => F.d.slot_assignees.filter((a) => a.slot_id === sid).sort((a, b) => a.position - b.position);
-  function chainHtml(sid) {
-    const ch = chainOf(sid);
-    if (!ch.length) return `<span class="fm-tag bad" title="${t("fam.nobody")}">${IC.close}</span>`;
-    return `<span class="fm-chain">${ch.map((a, i) => (i ? IC.next : "") + (a.member_id ? whoM(mem(a.member_id), i === 0) : whoS(sup(a.support_id), i === 0))).join("")}</span>`;
-  }
   /** Mini-calendario della settimana tipo: una colonna per giorno, i turni in ordine d'ora con figlio, tipo e responsabile principale. */
   const slotView = () => (localStorage.getItem("fmSlots") === "list" ? "list" : "cal");
-  function slotsCal() {
-    const slots = F.d.critical_slots.slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
-    const col = (i) => slots.filter((s) => (s.weekdays || []).includes(i + 1)).map((s) => {
-      const first = chainOf(s.id)[0], r = first ? (first.member_id ? whoM(mem(first.member_id)) : whoS(sup(first.support_id))) : `<i class="fm-x" title="${t("fam.nobody")}">${IC.close}</i>`;
-      const kl = slotKl(s), ki = slotIc(s);
-      return `<button type="button" class="fm-mc${first ? "" : " bad"}" data-fa="edit" data-k="slots" data-id="${s.id}" title="${x(kl + " " + t5(s.at) + (s.location ? " · " + s.location : ""))}">${ki}<b>${t5(s.at)}</b>${whoM(mem(s.child_id))}<span class="fm-mcl"></span>${r}</button>`;
-    }).join("") || '<span class="fm-mce">—</span>';
-    return `<div class="fm-mcal" role="table" aria-label="${t("fam.weekShifts")}">${DAYS.map((d, i) => `<div class="fm-mcd${i > 4 ? " we" : ""}"><span class="fm-mch">${d}</span>${col(i)}</div>`).join("")}</div>`;
-  }
-  const slotSeg = () => `<div class="mseg fm-vseg" role="group" aria-label="${t("fam.shiftView")}">${[["cal", IC.cal, t("fam.calendar")], ["list", IC.list, t("view.list")]].map(([k, ic, l]) => `<button type="button" data-fa="slotview" data-v="${k}" aria-pressed="${slotView() === k}" title="${l}" aria-label="${l}">${ic}</button>`).join("")}</div>`;
-  function secSlots() {
-    if (slotView() === "cal" && F.d.critical_slots.length) return uncoveredHtml() + slotSeg() + slotsCal() + slotsExtra();
-    return uncoveredHtml() + (F.d.critical_slots.length ? slotSeg() : "") + slotsList();
-  }
-  function slotsExtra() { return slotsList(true); }
-  function slotsList(onlyEx) {
-    const vs = (id) => F.d.vehicles.find((v) => v.id === id);
-    const rows = F.d.critical_slots.slice().sort((a, b) => String(a.at).localeCompare(String(b.at))).map((s) => {
-      const kl = slotKl(s), ki = slotIc(s);
-      return `<div class="fm-row fm-slot">${whoM(mem(s.child_id), true)}${tag(ki, s.label || kl)}<b class="fm-time big">${t5(s.at)}</b>${daysHtml(s.weekdays)}
-        <span class="fm-name">${s.location ? `<small>${x(s.location)}</small>` : ""}</span>${tag(IC.road, s.travel_minutes + "'")}${s.needs_car ? tag(IC.car, s.vehicle_id && vs(s.vehicle_id) ? vs(s.vehicle_id).name : "", "car") : ""}
-        ${chainHtml(s.id)}${editBtn("slots", s.id)}</div>`;
-    }).join("");
-    const ex = F.d.slot_exceptions.slice().sort((a, b) => String(a.starts_on).localeCompare(String(b.starts_on)));
-    const slotName = (id) => { const s = F.d.critical_slots.find((z) => z.id === id); if (!s) return ""; const k = mem(s.child_id); return `${whoM(k)}${tag(slotIc(s), t5(s.at))}`; };
-    const exHtml = `<div class="fm-sub"><span class="fm-subh">${IC.ban}<b>${t("fam.holidays")}</b><em>${ex.length}</em>${isAdult() ? `<button class="cfm" data-fa="add" data-k="except" aria-label="${t("fam.addHolidays")}">${IC.plus}</button>` : ""}</span>
-      ${ex.map((e) => `<div class="fm-row">${tag(IC.cal, range(e.starts_on, e.ends_on))}${tag("", REASON[e.reason] || "")}${e.slot_id ? slotName(e.slot_id) : tag(IC.slot, t("fam.all"))}<span class="fm-name">${e.note ? `<small>${x(e.note)}</small>` : ""}</span>${editBtn("except", e.id)}</div>`).join("")}</div>`;
-    return (onlyEx ? "" : rows) + (rows || ex.length ? exHtml : "");
-  }
   /** Quanti turni dei prossimi 7 giorni non sono coperti (stesso motore del calendario). */
   function uncoveredCount() {
     try {
@@ -442,32 +338,6 @@
       return COVERAGE.computeCoverage({ ...inp, events: (state.covIn && state.covIn.events) || [] }, from, 7).filter((o) => o.status === "uncovered").length;
     } catch { return 0; }
   }
-  function uncoveredHtml() {
-    const n = uncoveredCount();
-    return n ? `<div class="fm-unc" title="${t("fam.uncoveredTip")}">${IC.close}<b>${n}</b><small>${t("fam.uncovered")}</small></div>` : "";
-  }
-  function secCals() {
-    return F.d.calendars.slice().sort((a, b) => (a.owner_member_id ? 1 : 0) - (b.owner_member_id ? 1 : 0) || String(a.name).localeCompare(String(b.name))).map((c) => {
-      const o = c.owner_member_id ? whoM(mem(c.owner_member_id), true) : `<i class="fm-who big" style="--o:var(--casa)" title="Comune">${x(ini(c.display_name || "Comune"))}</i>`;
-      const shown = c.display_name || (c.owner_member_id ? "" : "Comune");
-      const field = isAdult() ? `<input class="fm-calname" data-cal="${c.id}" value="${x(shown)}" placeholder="${x(c.name)}" maxlength="40" aria-label="${t("fam.calName")}"><button class="cfm" data-fa="cal-save" data-id="${c.id}" aria-label="${t("common.save")}" title="${t("common.save")}">${IC.check}</button>`
-        : `<span class="fm-name">${x(shown || c.name)}</span>`;
-      return `<div class="fm-row">${o}${field}<small class="fm-g" title="Google">${x(c.name)}</small></div>`;
-    }).join("");
-  }
-  const SEC = { family: secFamily, people: secPeople, support: secSupport, cars: secCars, routine: secRoutine, slots: secSlots, cals: secCals };
-  const COUNT = { family: () => 1, people: () => F.d.members.length, support: () => F.d.support_people.length, cars: () => F.d.vehicles.length,
-    routine: () => F.d.routines.length, slots: () => F.d.critical_slots.length, cals: () => F.d.calendars.length };
-  const ADDABLE = new Set(["people", "support", "cars", "routine", "slots"]);
-
-  function section([k, title, ic]) {
-    const body = SEC[k]();
-    const add = isAdult() && ADDABLE.has(k) ? `<button class="cfm" data-fa="add" data-k="${k}" aria-label="${t("common.add")}" title="${t("common.add")}">${IC.plus}</button>` : "";
-    const none = body.trim() ? body : isAdult() && ADDABLE.has(k) ? `<button class="fm-empty" data-fa="add" data-k="${k}" aria-label="${t("common.add")}">${IC.plus}</button>` : `<div class="fm-empty">—</div>`;
-    // domanda della guida: «Qualcuno lavora a turni?» (settimane A/B). Senza un sì le settimane alternate restano nascoste.
-    const q = k === "people" && isAdult() && (F.mode === "wizard" || shiftWork()) ? `<div class="fm-q"><span>${t("fam.shiftQ")}</span><span class="mseg" role="group">${[["1", t("common.yes")], ["0", t("common.no")]].map(([v, l]) => `<button type="button" data-fa="shift" data-v="${v}" aria-pressed="${shiftWork() === (v === "1")}">${l}</button>`).join("")}</span></div>` : "";
-    return `<section class="fm-sec" id="fm-${k}"><div class="fm-h">${ic}<h2>${title}</h2>${k !== "family" ? `<em>${COUNT[k]()}</em>` : ""}${add}</div>${q}${none}</section>`;
-  }
   /** Settimane A/B visibili solo se scelto nella guida (su questo dispositivo) o se ci sono gia' orari A/B salvati. */
   function shiftWork() {
     const ls = localStorage.getItem("famShift");
@@ -475,58 +345,14 @@
     return !!(F.d && (F.d.member_work_hours || []).some((w) => w.week_parity));
   }
 
-  /* ---------- pagina ---------- */
-  function setHead() {
-    if (window.FJ_TITOLO) return; // con il bundle: web/src/guscio/Titolo.tsx
-    const tt = document.getElementById("title"), s = document.getElementById("subtitle");
-    tt.textContent = t("tab.family");
-    s.textContent = F.d && F.d.family ? F.d.family.name : "";
-  }
-  const view = () => document.getElementById("view");
-  const demoBar = () => (F.demo ? `<div class="fm-demo">${IC.eye}<b>${t("fam.preview")}</b><small>${t("fam.localOnly")}</small><button class="cfm" data-fa="demo-example" title="${x(COVT().ui.example)}">${IC.slot}<small>${x(COVT().ui.example)}</small></button><button class="cfm" data-fa="demo-reset" title="${t("fam.fromScratch")}">${IC.routine}<small>${t("fam.fromScratch")}</small></button><button class="cfm" data-fa="demo-off" title="${t("common.exit")}">${IC.close}</button></div>` : "");
-
-  function createForm() {
-    return `<form class="fm-create card" id="fm-create"><div class="fm-h">${IC.home}<h2>${t("fam.newFamily")}</h2></div>
-      <label>${t("fam.family")}<input name="family" required maxlength="60" autocomplete="off"></label>
-      <label>${t("fam.yourName")}<input name="me" required maxlength="40" autocomplete="given-name"></label>
-      ${fieldHtml({ k: "color", type: "color", label: t("fam.color"), value: PALETTE[0] })}
-      <p class="form-error" id="fm-create-err" role="alert"></p>
-      <div class="actions"><button class="btn primary" type="submit">${IC.check} ${t("fam.create")}</button></div></form>`;
-  }
-
   /** Avvia la lettura dei dati se la pagina e' in attesa (idle); a fine lettura ridisegna. */
   F.kick = () => { if (F.st === "idle") { F.st = "loading"; F.reload().then(() => { if (state.tab === "family") F.render(); }); } };
   F.render = () => {
     // aperta dalla Settimana («Modifica tutti i giorni»): salvare non deve disegnare la pagina Famiglia sopra la settimana
     if (typeof state !== "undefined" && state.tab !== "family") return;
-    if (window.syncUrl) syncUrl(); // Guida / Tutto cambiano l'indirizzo
-    // pagina gia' in Preact (web/src/pagine/Famiglia.tsx): qui si legge solo il database e si chiede il ridisegno
-    if (window.FJ_MIGRATE && FJ_MIGRATE.has("family")) { F.kick(); dispatchEvent(new Event("fj:render")); return; }
-    setHead();
-    const v = view();
-    F.kick();
-    if (F.st === "loading") { v.innerHTML = '<div class="skeleton"></div>'.repeat(4); return; }
-    if (!F.demo && F.st === "nologin") { v.innerHTML = `<div class="err login"><button class="btn" id="login-go">${t("menu.login")}</button> <button class="btn" data-fa="demo-on">${IC.eye} ${t("fam.preview")}</button></div>`; return; }
-    if (!F.demo && F.st === "missing") {
-      v.innerHTML = `<div class="card fm-note"><div class="fm-h">${IC.ban}<h2>Database</h2></div><div class="fm-row">${tag("", "0012", "bad")}<span class="fm-name">${t("fam.notOnline")}</span><button class="btn primary" data-fa="demo-on">${IC.eye} ${t("fam.preview")}</button></div></div>`;
-      return;
-    }
-    if (F.st === "error") { v.innerHTML = `<div class="err">${x(F.err)}<div class="actions"><button class="btn" data-fa="retry">${t("common.retry")}</button></div></div>`; return; }
-    if (!F.d.family) { v.innerHTML = demoBar() + invitesHtml() + stepBar(true) + createForm(); return; }
-    const mode = `<div class="me"><div class="seg" role="group" aria-label="${t("view.group")}">${[["wizard", t("fam.guide")], ["all", t("fam.everything")]].map(([k, l]) => `<button data-fa="mode" data-v="${k}" aria-pressed="${F.mode === k}">${l}</button>`).join("")}</div>${isAdult() ? "" : tag(IC.eye, t("fam.readOnly"))}</div>`;
-    if (F.mode === "wizard") {
-      const st = SECTIONS[F.step];
-      const nav = `<div class="actions fm-nav"><button class="btn" data-fa="step" data-v="${F.step - 1}" ${F.step ? "" : "disabled"}>‹</button><span class="fm-pos">${F.step + 1} / ${SECTIONS.length}</span>${F.step < SECTIONS.length - 1
-        ? `<button class="btn primary" data-fa="step" data-v="${F.step + 1}">${t("fam.next")}</button>` : `<button class="btn primary" data-fa="mode" data-v="all">${IC.check} ${t("fam.done")}</button>`}</div>`;
-      v.innerHTML = demoBar() + mode + stepBar(false) + section(st) + nav;
-    } else v.innerHTML = demoBar() + mode + SECTIONS.map(section).join("");
+    // la pagina la disegna Preact (web/src/pagine/Famiglia.tsx): qui si legge solo il database e si chiede il ridisegno (anche dell'indirizzo: Guida / Tutto)
+    F.kick(); dispatchEvent(new Event("fj:render"));
   };
-  function stepBar(onlyFirst) {
-    return `<nav class="fm-steps" aria-label="${t("fam.steps")}">${SECTIONS.map(([k, l, ic], i) => {
-      const n = onlyFirst || k === "family" ? "" : COUNT[k]();
-      return `<button data-fa="step" data-v="${i}" aria-current="${(onlyFirst ? 0 : F.step) === i && (onlyFirst || F.mode === "wizard") ? "step" : "false"}" ${onlyFirst && i ? "disabled" : ""} title="${l}">${ic}<small>${l}</small>${n !== "" ? `<em class="${n ? "" : "zero"}">${n}</em>` : ""}</button>`;
-    }).join("")}</nav>`;
-  }
 
   F.reload = async () => {
     try {
@@ -543,459 +369,11 @@
   function setCommon(n) {
     if (typeof NAME === "undefined" || !n) return;
     NAME.casa = n;
-    if (typeof INITIAL !== "undefined") INITIAL.casa = ini(n).slice(0, 1);
   }
-
-  /* ---------- moduli (finestra) ---------- */
-  function fieldHtml(f) {
-    const box = (inner) => `<div class="fm-f" data-field="${f.k}" data-type="${f.type}"><span class="fm-l">${x(f.label)}</span>${inner}</div>`;
-    const v = f.value;
-    switch (f.type) {
-      case "days": return box(`<span class="fm-dayset">${DAYS.map((d, i) => `<button type="button" data-day="${i + 1}" aria-pressed="${(v || []).includes(i + 1)}">${d}</button>`).join("")}</span>`);
-      case "seg": case "pick": return box(`<span class="fm-seg${f.type === "pick" ? " pick" : ""}"${f.none ? ' data-none="1"' : ""}>${f.opts.map(([k, html]) => `<button type="button" data-v="${x(k)}" aria-pressed="${String(v) === String(k)}">${html}</button>`).join("") || "—"}</span>`);
-      case "color": return box(`<span class="fm-seg fm-colors">${PALETTE.map((c) => `<button type="button" data-v="${c}" aria-pressed="${v === c}" style="--o:${c}" aria-label="${t("fam.colorN", {p0: c})}"><i></i></button>`).join("")}</span>`);
-      case "order": return box(`<ol class="fm-ord">${(v || []).map((k) => ordLi(k, f.opts)).join("")}</ol><div class="fm-pool">${f.opts.map(([k, html]) => `<button type="button" class="fm-pick" data-addp="${k}" ${(v || []).includes(k) ? "hidden" : ""}>${html}</button>`).join("")}</div>`);
-      case "avail": return box(`<div class="fm-avl"${f.parity ? ' data-par="1"' : ""}${f.loc ? ' data-loc="1"' : ""}>${(v || []).slice().sort((a, b) => String(a.starts).localeCompare(String(b.starts))).map((a) => availRow(a, f.parity, f.loc)).join("")}</div><button type="button" class="cfm fm-addfascia" data-addav="1" aria-label="${t("fam.addBand")}" title="${t("fam.addBandTip")}">${IC.plus}<small>${t("fam.band")}</small></button>${f.parity ? `<label class="fm-parfrom" title="${t("fam.parFromTip")}">${IC.cal}<small>${t("fam.parFrom")}</small><input type="date" data-parfrom value="${x(f.parityFrom || "")}"></label>` : ""}`);
-      default: return `<label class="fm-f" data-field="${f.k}" data-type="input">${x(f.label)}<input name="${f.k}" type="${f.type}" value="${x(v ?? "")}"${f.req ? " required" : ""}${f.max ? ` maxlength="${f.max}"` : ""}${f.min != null ? ` min="${f.min}"` : ""}${f.maxv != null ? ` max="${f.maxv}"` : ""}${f.ph ? ` placeholder="${x(f.ph)}"` : ""} autocomplete="off"></label>`;
-    }
-  }
-  const ordLi = (k, opts) => { const o = opts.find(([z]) => z === k); return `<li data-v="${k}">${o ? o[1] : "?"}<span class="fm-mv"><button type="button" data-mv="up" aria-label="${t("fam.up")}">${IC.up}</button><button type="button" data-mv="down" aria-label="${t("fam.down")}">${IC.down}</button><button type="button" data-mv="rm" aria-label="${t("fam.remove")}">${IC.close}</button></span></li>`; };
-  const parBtns = (a) => `<span class="fm-par" role="group" aria-label="${t("fam.weeksGroup")}">${[["", t("fam.everyWeekShort")], ["A", "A"], ["B", "B"]].map(([k, l]) => `<button type="button" data-par="${k}" aria-pressed="${(a.week_parity || "") === k}" title="${k ? t("fam.onlyWeeks", { k }) : t("fam.everyWeek")}">${l}</button>`).join("")}</span>`;
-  const locBtns = (a) => `<span class="fm-loc" role="group" aria-label="${t("fam.location")}">${[["home", IC.pHome, t("cal.home")], ["office", IC.pOffice, t("cal.office")]].map(([k, ic, l]) => `<button type="button" data-loc="${k}" aria-pressed="${a.location === k}" aria-label="${l}" title="${l}">${ic}</button>`).join("")}</span>`;
-  const availRow = (a, par, loc) => `<div class="fm-avr"><span class="fm-dayset">${DAYS.map((d, i) => `<button type="button" data-day="${i + 1}" aria-pressed="${(a.weekdays || []).includes(i + 1)}">${d}</button>`).join("")}</span><input type="time" value="${x(String(a.starts || "15:00").slice(0, 5))}" aria-label="${t("common.from")}"><input type="time" value="${x(String(a.ends || "19:00").slice(0, 5))}" aria-label="${t("common.at")}">${par ? parBtns(a) : ""}${loc ? locBtns(a) : ""}<button type="button" class="cfm" data-rmav="1" aria-label="${t("fam.remove")}">${IC.close}</button></div>`;
-
-  function readForm(form, spec) {
-    const out = {};
-    for (const f of spec) {
-      const el = form.querySelector(`[data-field="${f.k}"]`);
-      if (!el) continue;
-      if (f.type === "days") out[f.k] = [...el.querySelectorAll("[data-day][aria-pressed=true]")].map((b) => +b.dataset.day);
-      else if (f.type === "seg" || f.type === "pick" || f.type === "color") { const b = el.querySelector("[data-v][aria-pressed=true]"); out[f.k] = b ? b.dataset.v : null; }
-      else if (f.type === "order") out[f.k] = [...el.querySelectorAll("li[data-v]")].map((li) => li.dataset.v);
-      else if (f.type === "avail") out[f.k] = [...el.querySelectorAll(".fm-avr")].map((r) => { const pb = r.querySelector(".fm-par [aria-pressed=true]"), pf = el.querySelector("[data-parfrom]");
-        return { weekdays: [...r.querySelectorAll("[data-day][aria-pressed=true]")].map((b) => +b.dataset.day), starts: r.querySelectorAll("input[type=time]")[0].value, ends: r.querySelectorAll("input[type=time]")[1].value,
-          location: (r.querySelector(".fm-loc [aria-pressed=true]") || { dataset: {} }).dataset.loc || null, week_parity: pb && pb.dataset.par ? pb.dataset.par : null, parityFrom: pf ? pf.value || null : null }; });
-      else out[f.k] = el.querySelector("input").value.trim();
-    }
-    return out;
-  }
-
-  let dlg = null, current = null;
-  function dialog() {
-    if (dlg) return dlg;
-    dlg = document.createElement("dialog");
-    dlg.id = "fam-dlg";
-    dlg.innerHTML = `<form method="dialog" class="fm-form" novalidate></form>`;
-    document.body.appendChild(dlg);
-    const form = dlg.querySelector("form");
-    form.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      if (!current) return;
-      const err = form.querySelector(".form-error"), btn = form.querySelector("[type=submit]");
-      err.textContent = "";
-      try {
-        const vals = readForm(form, current.spec);
-        const bad = current.check && current.check(vals);
-        if (bad) { err.textContent = bad; return; }
-        btn.disabled = true;
-        await current.save(vals);
-        dlg.close();
-        await F.reload(); F.render(); document.dispatchEvent(new Event("fam-changed"));
-      } catch (e) { if (e.chipHtml) err.innerHTML = e.chipHtml; else err.textContent = e.message; } finally { btn.disabled = false; }
-    });
-    form.addEventListener("click", async (ev) => {
-      const b = ev.target.closest("button");
-      if (!b || !form.contains(b)) return;
-      const fld = b.closest("[data-field]");
-      if (b.dataset.day) { b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"); return; }
-      if (b.dataset.v && fld) {
-        const seg = b.closest(".fm-seg"), was = b.getAttribute("aria-pressed") === "true";
-        seg.querySelectorAll("[data-v]").forEach((z) => z.setAttribute("aria-pressed", "false"));
-        b.setAttribute("aria-pressed", was && seg.dataset.none ? "false" : "true");
-        const f = current.spec.find((z) => z.k === fld.dataset.field);
-        if (f && f.onpick) f.onpick(was && seg.dataset.none ? null : b.dataset.v, domApi(form));
-        return;
-      }
-      if (b.dataset.addp) { // aggiunge in coda all'ordine (principale = il primo)
-        const f = current.spec.find((z) => z.k === fld.dataset.field);
-        fld.querySelector(".fm-ord").insertAdjacentHTML("beforeend", ordLi(b.dataset.addp, f.opts));
-        b.hidden = true; return;
-      }
-      if (b.dataset.mv) {
-        const li = b.closest("li");
-        if (b.dataset.mv === "up" && li.previousElementSibling) li.parentNode.insertBefore(li, li.previousElementSibling);
-        else if (b.dataset.mv === "down" && li.nextElementSibling) li.parentNode.insertBefore(li.nextElementSibling, li);
-        else if (b.dataset.mv === "rm") { const p = fld.querySelector(`[data-addp="${li.dataset.v}"]`); if (p) p.hidden = false; li.remove(); }
-        return;
-      }
-      if (b.dataset.loc && b.closest(".fm-loc")) { const was = b.getAttribute("aria-pressed") === "true"; b.closest(".fm-loc").querySelectorAll("button").forEach((z) => z.setAttribute("aria-pressed", "false")); b.setAttribute("aria-pressed", String(!was)); return; }
-      if (b.dataset.par !== undefined && b.closest(".fm-par")) { b.closest(".fm-par").querySelectorAll("button").forEach((z) => z.setAttribute("aria-pressed", String(z === b))); return; }
-      if (b.dataset.addav) { const l = fld.querySelector(".fm-avl"); l.insertAdjacentHTML("beforeend", availRow({ weekdays: [1, 2, 3, 4, 5] }, l.dataset.par === "1", l.dataset.loc === "1")); return; }
-      if (b.dataset.rmav) { b.closest(".fm-avr").remove(); return; }
-      if (b.dataset.fx === "cancel") { dlg.close(); return; }
-      if (b.dataset.fx === "del") {
-        if (!b.classList.contains("armed")) { b.classList.add("armed"); b.innerHTML = IC.trash + t("fam.deleteQ"); setTimeout(() => { if (b.isConnected) { b.classList.remove("armed"); b.innerHTML = IC.trash; } }, 4000); return; }
-        b.disabled = true;
-        try { await current.remove(); dlg.close(); await F.reload(); F.render(); document.dispatchEvent(new Event("fam-changed")); } catch (e) { form.querySelector(".form-error").textContent = e.message; b.disabled = false; }
-      }
-    });
-    return dlg;
-  }
-  /** Il modulo visto da onpick e da slotFromRoutine nel motore classico (il motore Preact ha lo stesso oggetto: get/set/pick/nascondi). */
-  const domApi = (form) => {
-    const el = (k) => form.querySelector(`[data-field="${k}"]`);
-    return {
-      get(k) { const e = el(k); if (!e) return null; const ty = e.dataset.type;
-        if (ty === "days") return [...e.querySelectorAll("[data-day][aria-pressed=true]")].map((b) => +b.dataset.day);
-        if (ty === "input") return e.querySelector("input").value;
-        const b = e.querySelector("[data-v][aria-pressed=true]"); return b ? b.dataset.v : null; },
-      set(k, v) { const e = el(k); if (!e) return; const ty = e.dataset.type; if (ty === "days") setDays(form, k, v); else if (ty === "input") setInput(form, k, v); else setPick(form, k, v); },
-      pick(k, v) { const b = form.querySelector(`[data-field="${k}"] [data-v="${v}"]`); if (b) b.click(); },
-      nascondi(k, h) { const e = el(k); if (e) e.hidden = h; },
-    };
-  };
-  function openForm(title, ic, spec, save, remove, check) {
-    if (window.FJ_MODULO) return FJ_MODULO.apri({ title, ic, spec, palette: PALETTE, save, remove, check, fatto: async () => { await F.reload(); F.render(); document.dispatchEvent(new Event("fam-changed")); } });
-    const d = dialog();
-    current = { spec, save, remove, check };
-    d.querySelector("form").innerHTML = `<div class="fm-h">${ic}<h2>${x(title)}</h2></div>${spec.map(fieldHtml).join("")}<p class="form-error" role="alert"></p>
-      <div class="actions">${remove ? `<button type="button" class="cfm del" data-fx="del" aria-label="${t("fam.delete")}" title="${t("fam.delete")}">${IC.trash}</button>` : ""}<button type="button" class="btn" data-fx="cancel">${t("common.cancel")}</button><button type="submit" class="btn primary">${IC.check} ${t("common.save")}</button></div>`;
-    d.showModal();
-    return domApi(d.querySelector("form"));
-  }
-  const setPick = (form, k, v) => { const el = form.querySelector(`[data-field="${k}"]`); if (el) el.querySelectorAll("[data-v]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === String(v)))); };
-  const setDays = (form, k, ds) => { const el = form.querySelector(`[data-field="${k}"]`); if (el) el.querySelectorAll("[data-day]").forEach((b) => b.setAttribute("aria-pressed", String(ds.includes(+b.dataset.day)))); };
-  const setInput = (form, k, v) => { const el = form.querySelector(`[data-field="${k}"] input`); if (el) el.value = v; };
-  const need = (cond, msg) => (cond ? null : msg);
 
   /* ---------- moduli per tipo ---------- */
   const fam = () => F.d.family.id;
-  const FORMS = {
-    family(id) {
-      openForm(t("fam.family"), IC.home, [{ k: "name", type: "text", label: t("fam.name"), value: F.d.family.name, req: true, max: 60 }],
-        (v) => api().renameFamily(id, v.name), null, (v) => need(v.name, t("fam.nameQ")));
-    },
-    people(id) {
-      const m = id ? mem(id) : null, self = m && F.d.me && m.id === F.d.me.member_id;
-      const spec = [{ k: "name", type: "text", label: t("fam.name"), value: m ? m.name : "", req: true, max: 40 },
-        ...(self ? [] : [{ k: "role", type: "seg", label: t("fam.role"), value: m ? m.role : "child", opts: Object.entries(ROLE).map(([k, [l, ic]]) => [k, `${ic}<small>${l}</small>`]) }]),
-        { k: "color", type: "color", label: t("fam.color"), value: m && m.color ? m.color : PALETTE[F.d.members.length % PALETTE.length] },
-        ...(m && m.user_id ? [] : [{ k: "email", type: "email", label: t("fam.email"), value: m ? m.email || "" : "", max: 120, ph: t("fam.emailPh") }]),
-        ...(m && F.d.member_work_hours !== null ? [{ k: "work", type: "avail", parity: shiftWork(), loc: m.role === "adult", label: m.role === "adult" ? t("fam.workNa") : t("fam.schoolNa"), value: workOf(m.id), parityFrom: ((workOf(m.id).find((w) => w.week_parity) || {}).parity_from) || "" }] : [])];
-      const canDel = m && !self && !m.user_id;
-      let made = m ? m.id : null; // creazione non atomica: dopo il primo inserimento riuscito un nuovo «Salva» aggiorna
-      openForm(m ? m.name : t("fam.person"), IC.people, spec, async (v) => {
-        const row = { name: v.name, color: v.color };
-        if (!self) row.role = v.role || "child";
-        if ("email" in v) row.email = row.role === "child" ? null : v.email || null;
-        if (made) await api().upd("members", made, row);
-        else made = (await api().ins("members", { ...row, family_id: fam() })).id;
-        await api().afterMember(); // tutori mancanti (nuovo figlio, nuovo adulto, cambio di ruolo): l'errore si vede
-        if (m && v.work) {
-          const kid = (row.role || m.role) !== "adult"; let old = workOf(m.id); const today = new Date().toLocaleDateString("sv-SE");
-          const useLoc = !kid && (v.work.some((a) => a.location) || old.some((w) => "location" in w)); // postazione (0029): solo adulti
-          const mk = (withLoc) => v.work.map((a) => ({ member_id: m.id, family_id: fam(), weekdays: a.weekdays, starts: a.starts, ends: a.ends, ...(kid ? { label: "Scuola" } : {}), ...(withLoc ? { location: a.location || null } : {}), ...(a.week_parity ? { week_parity: a.week_parity, parity_from: mondayOf(a.parityFrom || today) } : {}) }));
-          try { await replaceRows("member_work_hours", old, mk(useLoc)); }
-          catch (e) {
-            if (useLoc && colMissing(e, ["location"])) { // 0029 non ancora online: salvo senza postazione e lo dico
-              await replaceRows("member_work_hours", old, mk(false)); await F.reload(); old = workOf(m.id);
-              throw chipError("0029", t("fam.notOnline"));
-            }
-            if (row.role === "child" || (!row.role && m.role === "child")) throw chipError("0028", t("fam.notOnline")); throw e; } // prima della 0028 il database rifiuta i figli
-        }
-      }, canDel ? () => api().del("members", m.id) : null, (v) => need(v.name, t("fam.nameQ")) || need(!v.email || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email), t("fam.emailQ")) || need(!v.work || v.work.every((a) => a.weekdays.length && a.starts && a.ends && a.ends > a.starts), t("fam.bandQ")));
-    },
-    away(id) {
-      const isNew = String(id).startsWith("new:"), u = isNew ? null : (F.d.member_unavailability || []).find((z) => z.id === id), mid = isNew ? id.slice(4) : u && u.member_id, m = mem(mid);
-      if (!m) return;
-      const today = new Date().toLocaleDateString("sv-SE");
-      const spec = [{ k: "from", type: "date", label: t("fam.from"), value: u ? u.from_date : today, req: true },
-        { k: "to", type: "date", label: t("fam.toIncl"), value: u ? u.to_date : today, req: true },
-        { k: "ft", type: "time", label: t("fam.fromTime"), value: u && u.from_time ? t5(u.from_time) : "" },
-        { k: "tt", type: "time", label: t("common.at"), value: u && u.to_time ? t5(u.to_time) : "" },
-        { k: "note", type: "text", label: t("common.note"), value: u ? u.note || "" : "", max: 120, ph: t("fam.awayPh") }];
-      openForm(t("fam.nameUnavailable", {name: m.name}), IC.away, spec, async (v) => {
-        const row = { from_date: v.from, to_date: v.to, from_time: v.ft || null, to_time: v.ft ? v.tt : null, note: v.note };
-        if (u) return api().upd("member_unavailability", u.id, row);
-        await api().ins("member_unavailability", { ...row, member_id: m.id, family_id: fam() });
-      }, u ? () => api().del("member_unavailability", u.id) : null,
-      (v) => need(v.from && v.to && v.to >= v.from, t("fam.datesQ")) || need(!v.ft === !v.tt, t("fam.bothTimes")) || need(!v.ft || v.tt > v.ft, t("fam.timeQ")));
-    },
-    /** Variazione dell'orario di lavoro per UN giorno: id = "memberId|YYYY-MM-DD". */
-    day(id) {
-      const [mid, date] = String(id).split("|"), m = mem(mid); if (!m || !date) return;
-      const o = (F.d.member_work_overrides || []).find((z) => z.member_id === mid && z.on_date === date);
-      const std = (F.d.member_work_hours || []).filter((w) => w.member_id === mid);
-      const ld = (F.d.member_location_days || []).find((z) => z.member_id === mid && z.on_date === date), adult = m.role === "adult";
-      const spec = [{ k: "free", type: "seg", label: t("fam.thatDay"), value: o ? (o.starts ? "no" : "si") : "std", opts: [["std", t("fam.asUsual")], ["si", t("fam.freeDay")], ["no", t("fam.otherHours")]] },
-        { k: "st", type: "time", label: t("fam.workFrom"), value: o && o.starts ? t5(o.starts) : "" },
-        { k: "en", type: "time", label: t("common.at"), value: o && o.ends ? t5(o.ends) : "" },
-        { k: "note", type: "text", label: t("common.note"), value: o ? o.note || "" : "", max: 120, ph: t("fam.dayPh") },
-        ...(adult ? [{ k: "loc", type: "seg", label: t("fam.location"), value: ld ? ld.location : "", opts: [["", t("fam.asUsualSmall")], ["home", IC.pHome + t("fam.homeSmall")], ["office", IC.pOffice + t("fam.officeSmall")]] }] : [])];
-      openForm(t("fam.dayTitle", { name: m.name, what: m.role === "adult" ? t("fam.workLc") : t("fam.schoolLc"), date: date.split("-").reverse().join("/") }), m.role === "adult" ? IC.work : ACT.school[1], spec, async (v) => {
-        if (v.free === "std") { if (o) await api().del("member_work_overrides", o.id); } // orario come sempre (eventuale variazione tolta)
-        else {
-          const row = { starts: v.free === "si" ? null : v.st, ends: v.free === "si" ? null : v.en, note: v.note };
-          if (o) await api().upd("member_work_overrides", o.id, row);
-          else await api().ins("member_work_overrides", { ...row, member_id: m.id, family_id: fam(), on_date: date });
-        }
-        if (adult && (v.loc || ld)) { // postazione del giorno (0029): scelta = upsert, «come sempre» = riga tolta
-          if (F.d.member_location_days === null) throw chipError("0029", t("fam.notOnline"));
-          try {
-            if (v.loc) await api().ups("member_location_days", { member_id: m.id, family_id: fam(), on_date: date, location: v.loc }, "member_id,on_date");
-            else if (ld) await api().del("member_location_days", ld.id);
-          } catch (e) { if (/member_location_days|schema cache|does not exist/i.test(String(e && e.message))) throw chipError("0029", t("fam.notOnline")); throw e; }
-        }
-      }, o ? () => api().del("member_work_overrides", o.id) : null,
-      (v) => need(v.free === "si" || v.free === "std" || (v.st && v.en && v.en > v.st), t("fam.timeQ")));
-    },
-    support(id) {
-      const s = id ? sup(id) : null;
-      const spec = [{ k: "name", type: "text", label: t("fam.name"), value: s ? s.name : "", req: true, max: 40 },
-        { k: "kind", type: "seg", label: t("fam.who"), value: s ? s.kind : "grandparent", opts: Object.entries(SUPPORT_KIND).map(([k, l]) => [k, `<small>${l}</small>`]),
-          onpick: (k, f) => { if (k === "babysitter") f.set("paid", "true"); } },
-        { k: "paid", type: "seg", label: t("fam.paid"), value: String(s ? (s.paid != null ? !!s.paid : s.kind === "babysitter") : false), opts: [["false", IC.no], ["true", COIN + t("fam.yesSmall")]] },
-        { k: "phone", type: "tel", label: t("fam.phone"), value: s ? s.phone || "" : "", max: 25 },
-        { k: "avail", type: "avail", label: t("fam.available"), value: s ? availOf(s.id) : [{ weekdays: [1, 2, 3, 4, 5], starts: "15:00", ends: "19:00" }] },
-        { k: "color", type: "color", label: t("fam.color"), value: s && s.color ? s.color : PALETTE[(F.d.support_people.length + 3) % PALETTE.length] },
-        { k: "note", type: "text", label: t("common.note"), value: s ? s.note || "" : "", max: 300 }];
-      let made = s ? s.id : null; // dopo il primo inserimento riuscito un nuovo «Salva» aggiorna invece di duplicare
-      openForm(s ? s.name : t("fam.supportTitle"), IC.support, spec, async (v) => {
-        const row = { name: v.name, kind: v.kind || "other", phone: v.phone || null, color: v.color, note: v.note, paid: v.paid === "true" }; // senza la 0025 si riprova senza `paid`: decide il server dal tipo
-        if (made) await optWrite((r) => api().upd("support_people", made, r), row, ["paid"]);
-        else made = (await optWrite((r) => api().ins("support_people", { ...r, family_id: fam() }), row, ["paid"])).id;
-        await replaceRows("support_availability", availOf(made), v.avail.map((a) => ({ support_id: made, family_id: fam(), weekdays: a.weekdays, starts: a.starts, ends: a.ends })));
-      }, s ? () => api().del("support_people", s.id) : null,
-      (v) => need(v.name, t("fam.nameQ")) || need(!v.phone || /^[0-9+ ().-]{3,25}$/.test(v.phone), t("fam.phoneQ"))
-        || need(v.avail.every((a) => a.weekdays.length && a.starts && a.ends && a.ends > a.starts), t("fam.bandQ")));
-    },
-    cars(id) {
-      const c = id ? F.d.vehicles.find((z) => z.id === id) : null;
-      const spec = [{ k: "name", type: "text", label: t("fam.name"), value: c ? c.name : "", req: true, max: 40, ph: "Panda" },
-        { k: "kind", type: "seg", label: t("fam.type"), value: c ? c.kind : "car", opts: Object.entries(VEH_KIND).map(([k, l]) => [k, `<small>${l}</small>`]) },
-        { k: "seats", type: "number", label: t("fam.seats"), value: c ? c.seats : 5, min: 1, maxv: 9 },
-        { k: "child_seats", type: "number", label: t("fam.childSeats"), value: c ? c.child_seats : 0, min: 0, maxv: 9 }];
-      openForm(c ? c.name : t("fam.carTitle"), IC.car, spec, async (v) => {
-        const row = { name: v.name, kind: v.kind || "car", seats: +v.seats, child_seats: +v.child_seats };
-        if (c) return api().upd("vehicles", c.id, row);
-        await api().ins("vehicles", { ...row, family_id: fam() });
-      }, c ? () => api().del("vehicles", c.id) : null,
-      (v) => need(v.name, t("fam.nameQ")) || need(+v.seats >= 1 && +v.seats <= 9, t("fam.seatsQ")) || need(+v.child_seats >= 0 && +v.child_seats <= +v.seats, t("fam.childSeatsQ")));
-    },
-    routine(id) {
-      const r = id ? F.d.routines.find((z) => z.id === id) : null;
-      if (!kids().length) return FORMS.people(null);
-      const spec = [{ k: "child", type: "pick", label: t("fam.child"), value: r ? r.child_id : kids()[0].id, opts: kids().map((k) => [k.id, whoM(k) + `<small>${x(k.name)}</small>`]) },
-        { k: "title", type: "text", label: t("fam.activity"), value: r ? r.title : "", req: true, max: 60, ph: t("fam.phSchool") },
-        { k: "days", type: "days", label: t("fam.daysLabel"), value: r ? r.weekdays : [1, 2, 3, 4, 5] },
-        { k: "starts", type: "time", label: t("common.from"), value: r ? String(r.starts).slice(0, 5) : "08:15" },
-        { k: "ends", type: "time", label: t("common.at"), value: r ? String(r.ends).slice(0, 5) : "16:15" },
-        { k: "location", type: "text", label: t("fam.where"), value: r ? r.location : "", max: 120 }];
-      openForm(r ? r.title : t("fam.routineTitle"), IC.routine, spec, async (v) => {
-        const row = { child_id: v.child, title: v.title, weekdays: v.days, starts: v.starts, ends: v.ends, location: v.location };
-        if (r) {
-          // i turni nati da questa routine seguono il nuovo orario (solo quelli che avevano l'ora della routine: un'ora scelta a mano resta)
-          const oldAt = String(routineAt(r)).slice(0, 5), newAt = String(routineAt({ ...r, ...row })).slice(0, 5);
-          const linked = oldAt === newAt ? [] : same(F.d, r).filter((z) => String(z.at).slice(0, 5) === oldAt);
-          await api().upd("routines", r.id, row);
-          for (const z of linked) await api().upd("critical_slots", z.id, { at: newAt, routine_id: r.id });
-          return;
-        }
-        await api().ins("routines", { ...row, family_id: fam() });
-      }, r ? () => api().del("routines", r.id) : null,
-      (v) => need(v.child, t("fam.childQ")) || need(v.title, t("fam.activityQ")) || need(v.days.length, t("fam.daysQ")) || need(v.starts && v.ends && v.ends > v.starts, t("fam.timeQ")));
-    },
-    slots(id) {
-      const s = id ? F.d.critical_slots.find((z) => z.id === id) : null;
-      /** Un turno creato a mano che coincideva con una routine (stesso figlio, tipo e ora) resta legato ad essa anche se ne cambi l'ora:
-       *  altrimenti la routine, non piu' coperta, rimette il suo turno provvisorio alle ore di prima. */
-      const oldRoutine = (z) => { if (!z) return null; if (z.routine_id) return z.routine_id; const r = F.d.routines.find((q) => q.id && same(F.d, q).some((y) => y.id === z.id)); return r ? r.id : null; };
-      if (!kids().length) return FORMS.people(null);
-      const pool = F.d.members.filter((m) => m.role !== "child").map((m) => ["m:" + m.id, whoM(m) + `<small>${x(m.name)}</small>`])
-        .concat(F.d.support_people.map((p) => ["s:" + p.id, whoS(p) + `<small>${x(p.name)}</small>`]));
-      const chain = s ? chainOf(s.id).map((a) => (a.member_id ? "m:" + a.member_id : "s:" + a.support_id)) : [];
-      const spec = [
-        ...(F.d.routines.length ? [{ k: "routine", type: "pick", label: t("fam.fromRoutine"), none: true, value: s ? s.routine_id : "", opts: F.d.routines.map((r) => [r.id, whoM(mem(r.child_id)) + `<small>${x(r.title)} ${t5(r.starts)}–${t5(r.ends)}</small>`]),
-          onpick: (rid, f) => { const r = F.d.routines.find((z) => z.id === rid); if (!r) return; f.set("child", r.child_id); f.set("days", r.weekdays); f.set("location", r.location || "");
-            f.set("at", String(f.get("direction") === "out" ? r.ends : r.starts).slice(0, 5)); } }] : []),
-        { k: "child", type: "pick", label: t("fam.child"), value: s ? s.child_id : kids()[0].id, opts: kids().map((k) => [k.id, whoM(k) + `<small>${x(k.name)}</small>`]) },
-        { k: "activity", type: "seg", label: t("fam.activity"), value: s ? actOf(s).activity : "school", opts: Object.entries(ACT).map(([k, [l, ic]]) => [k, `${ic}<small>${l}</small>`]) },
-        { k: "aname", type: "text", label: t("fam.activityName"), value: s ? actOf(s).name : "", max: 40 },
-        { k: "direction", type: "seg", label: t("fam.direction"), value: s ? actOf(s).direction : "in", opts: Object.entries(DIR).map(([k, [l, ic]]) => [k, `${ic}<small>${l}</small>`]),
-          onpick: (k, f) => { const rid = f.get("routine"); const r = rid && F.d.routines.find((z) => z.id === rid); if (r) f.set("at", String(k === "out" ? r.ends : r.starts).slice(0, 5)); } },
-        { k: "days", type: "days", label: t("fam.daysLabel"), value: s ? s.weekdays : [1, 2, 3, 4, 5] },
-        { k: "at", type: "time", label: t("fam.hour"), value: s ? String(s.at).slice(0, 5) : "08:00" },
-        { k: "location", type: "text", label: t("fam.where"), value: s ? s.location : "", max: 120 },
-        { k: "travel", type: "number", label: t("fam.travel"), value: s ? s.travel_minutes : 15, min: 0, maxv: 240 },
-        { k: "car", type: "seg", label: t("fam.carLabel"), value: s ? String(!!s.needs_car) : "false", opts: [["false", IC.no], ["true", IC.yes + IC.car]] },
-        ...(F.d.vehicles.length ? [{ k: "vehicle", type: "pick", label: t("fam.whichCar"), none: true, value: s ? s.vehicle_id : "", opts: F.d.vehicles.map((c) => [c.id, IC.car + `<small>${x(c.name)}</small>`]) }] : []),
-        { k: "who", type: "order", label: t("fam.whoCovers"), value: chain, opts: pool },
-      ];
-      let made = s ? s.id : null; // dopo il primo inserimento riuscito un nuovo «Salva» aggiorna invece di duplicare
-      return openForm(s ? slotKl(s) : t("fam.slotTitle"), IC.slot, spec, async (v) => {
-        const act = v.activity || "school", dir = v.direction || "time"; // senza la 0022 si riprova scrivendo solo kind
-        // «Da routine»: non toccato (v.routine vuoto e il turno non ne aveva) = resta il legame implicito; tolto (aveva una routine, ora nessuna) = nessun legame
-        const row = { child_id: v.child, kind: kindFrom(act, dir), activity: act, activity_name: (v.aname || "").trim().slice(0, 40), direction: dir, weekdays: v.days, at: v.at, location: v.location, travel_minutes: +v.travel || 0,
-          needs_car: v.car === "true" || !!v.vehicle, vehicle_id: v.vehicle || null, routine_id: v.routine || (s && s.routine_id ? null : oldRoutine(s)) };
-        const opt = ["activity", "activity_name", "direction"];
-        if (made) await optWrite((r) => api().upd("critical_slots", made, r), row, opt);
-        else made = (await optWrite((r) => api().ins("critical_slots", { ...r, family_id: fam() }), row, opt)).id;
-        const sid = made;
-        const list = v.who.filter((k) => k !== "m:" + v.child).map((k) => (k.startsWith("m:") ? { member_id: k.slice(2) } : { support_id: k.slice(2) }));
-        await api().setAssignees(sid, list);
-      }, s ? () => api().del("critical_slots", s.id) : null,
-      (v) => need(v.child, t("fam.childQ")) || need(v.days.length, t("fam.daysQ")) || need(v.at, t("fam.hourQ")) || need(+v.travel >= 0 && +v.travel <= 240, t("fam.travelQ")));
-    },
-    except(id) {
-      const e = id ? F.d.slot_exceptions.find((z) => z.id === id) : null;
-      const today = new Date().toLocaleDateString("sv-SE");
-      const spec = [{ k: "slot", type: "pick", label: t("fam.shiftLabel"), none: true, value: e ? e.slot_id || "" : "", opts: F.d.critical_slots.map((s) => [s.id, whoM(mem(s.child_id)) + (SLOT_KIND[s.kind] || SLOT_KIND.other)[1] + `<small>${t5(s.at)}</small>`]) },
-        { k: "from", type: "date", label: t("fam.from"), value: e ? e.starts_on : today },
-        { k: "to", type: "date", label: t("fam.toLabel"), value: e ? e.ends_on : today },
-        { k: "reason", type: "seg", label: t("fam.why"), value: e ? e.reason : "holiday", opts: Object.entries(REASON).map(([k, l]) => [k, `<small>${l}</small>`]) },
-        { k: "note", type: "text", label: t("common.note"), value: e ? e.note : "", max: 120 }];
-      openForm(t("fam.holidaysTitle"), IC.ban, spec, async (v) => {
-        const row = { slot_id: v.slot || null, starts_on: v.from, ends_on: v.to, reason: v.reason || "other", note: v.note };
-        if (e) return api().upd("slot_exceptions", e.id, row);
-        await api().ins("slot_exceptions", { ...row, family_id: fam() });
-      }, e ? () => api().del("slot_exceptions", e.id) : null, (v) => need(v.from && v.to && v.to >= v.from, t("fam.datesQ")));
-    },
-  };
-
-  /* ---------- clic sulla pagina ---------- */
-  document.addEventListener("click", async (ev) => {
-    const b = ev.target.closest("[data-fa]");
-    if (!b || (typeof state !== "undefined" && state.tab !== "family")) return;
-    if (window.FJ_FORME) return; // con il bundle il click delegato e' in web/src/pagine/Famiglia.tsx
-    const a = b.dataset.fa;
-    if (a === "shift") { localStorage.setItem("famShift", b.dataset.v); return F.render(); }
-    if (a === "mode") { F.mode = b.dataset.v; if (F.mode === "wizard" && F.step >= SECTIONS.length) F.step = 0; return F.render(); }
-    if (a === "step") { const n = +b.dataset.v; if (n >= 0 && n < SECTIONS.length) { F.step = n; F.mode = "wizard"; } F.render(); return window.scrollTo(0, 0); }
-    if (a === "slotview") { localStorage.setItem("fmSlots", b.dataset.v); return F.render(); }
-    if (a === "add") return FORMS[b.dataset.k](null);
-    if (a === "edit") return FORMS[b.dataset.k](b.dataset.id);
-    if (a === "slotfrom") return slotFromRoutine(b.dataset.id);
-    if (a === "retry") { F.st = "idle"; return F.render(); }
-    if (a === "inv-yes" || a === "inv-no") {
-      const card = b.closest(".fm-invite");
-      card.querySelectorAll("button").forEach((z) => { z.disabled = true; });
-      try {
-        if (a === "inv-no") { await SUPA.declineInvite(b.dataset.id); F.st = "idle"; return F.render(); }
-        await SUPA.acceptInvite(b.dataset.id);
-        hasFamily = null; state.tab = "week"; state.week = null; // dentro la famiglia: si torna alla Settimana
-        return loadAll();
-      } catch (e) {
-        card.querySelectorAll("button").forEach((z) => { z.disabled = false; });
-        card.querySelector(".form-error").textContent = e.message;
-      }
-      return;
-    }
-    if (a === "demo-example") { Demo.example(); F.st = "idle"; state.week = null; return F.render(); }
-    if (a === "demo-on" || a === "demo-off" || a === "demo-reset") {
-      if (a === "demo-reset") { localStorage.removeItem("famDemo"); F.mode = "wizard"; F.step = 0; Demo.put(empty()); }
-      F.demo = a !== "demo-off";
-      localStorage.setItem("famDemoOn", F.demo ? "1" : "0");
-      F.st = "idle"; state.week = null; return F.render(); // la Settimana ricarica la copertura (Anteprima o dati veri)
-    }
-    if (a === "cal-save") {
-      const inp = document.querySelector(`.fm-calname[data-cal="${b.dataset.id}"]`), name = inp.value.trim().slice(0, 40);
-      b.disabled = true; F.calErr = "";
-      try {
-        await api().upd("calendars", b.dataset.id, { display_name: name || null });
-        const c = F.d.calendars.find((k) => k.id === b.dataset.id);
-        if (c && !c.owner_member_id && !F.demo) setCommon(name || "Comune");
-        await F.reload(); F.render(); document.dispatchEvent(new Event("fam-changed"));
-      } catch (e) { b.disabled = false; if (window.FJ_MIGRATE && FJ_MIGRATE.has("family")) { F.calErr = e.message; F.render(); } else view().insertAdjacentHTML("afterbegin", `<div class="err" role="alert">${x(e.message)}</div>`); }
-    }
-  });
-  document.addEventListener("submit", async (ev) => {
-    if (ev.target.id !== "fm-create" || window.FJ_FORME) return; // con il bundle: Famiglia.tsx
-    ev.preventDefault();
-    const f = ev.target, err = document.getElementById("fm-create-err");
-    const name = f.family.value.trim(), me = f.me.value.trim(), c = f.querySelector('[data-field="color"] [aria-pressed=true]');
-    if (!name || !me) { err.textContent = t("fam.namesQ"); return; }
-    f.querySelector("[type=submit]").disabled = true;
-    try { await api().createFamily(name, me, c ? c.dataset.v : null); F.mode = "wizard"; F.step = 1; await F.reload(); F.render(); document.dispatchEvent(new Event("fam-changed")); }
-    catch (e) { err.textContent = e.message; f.querySelector("[type=submit]").disabled = false; }
-  });
-  // nome del calendario: Invio = spunta «Salva»
-  document.addEventListener("keydown", (ev) => {
-    if (window.FJ_FORME || ev.key !== "Enter" || ev.isComposing || !ev.target.classList || !ev.target.classList.contains("fm-calname")) return;
-    const b = ev.target.parentElement.querySelector('[data-fa="cal-save"]');
-    if (b && !b.disabled) { ev.preventDefault(); b.click(); }
-  });
-  // colori del modulo "Nuova famiglia" (fuori dalla finestra)
-  document.addEventListener("click", (ev) => {
-    const b = ev.target.closest("#fm-create .fm-seg [data-v]");
-    if (!b || window.FJ_FORME) return;
-    b.closest(".fm-seg").querySelectorAll("[data-v]").forEach((z) => z.setAttribute("aria-pressed", String(z === b)));
-  });
-
-  /* ---------- impegni dei figli (solo app, nessuna scrittura su Google) ---------- */
-  const tzOff = (ms, tz) => { const p = {}; for (const q of new Intl.DateTimeFormat("en-GB", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ms))) p[q.type] = +q.value;
-    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ms; };
-  /** Istante (ISO UTC) di «giorno + HH:MM» nel fuso della famiglia, anche attorno al cambio d'ora. */
-  const zonedISO = (day, hhmm, tz) => { const [y, m, d] = day.split("-").map(Number), [h, mi] = hhmm.split(":").map(Number), g = Date.UTC(y, m - 1, d, h, mi);
-    let t = g - tzOff(g, tz); t = g - tzOff(t, tz); return new Date(t).toISOString(); };
-  const nextDay = (day) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10); };
-  const localParts = (iso, tz) => { const p = {}; for (const q of new Intl.DateTimeFormat("en-GB", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(iso))) p[q.type] = q.value;
-    return { day: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` }; };
   const childList = () => (F.d && F.d.members ? F.d.members.filter((m) => m.role !== "adult") : []);
-  async function childCalendar(kid) { // calendario personale del figlio (solo app): si cerca, altrimenti si crea
-    const f = await sb.from("calendars").select("id").eq("family_id", RD.family.id).eq("owner_member_id", kid.id).eq("kind", "personal").limit(1);
-    const got = must(f); if (got.length) return got[0].id;
-    return must(await sb.from("calendars").insert({ family_id: RD.family.id, kind: "personal", name: `Impegni di ${kid.name}`, owner_member_id: kid.id, visibility: "family" }).select("id").single()).id;
-  }
-  async function childEventForm(dateISO, ev, evKid) {
-    const kids0 = RD.members.filter((m) => m.role !== "adult");
-    const tz = RD.timezone || "Europe/Rome", loc = ev ? localParts(ev.starts_at, tz) : null, locEnd = ev ? localParts(ev.ends_at, tz) : null;
-    const day0 = ev ? loc.day : /^\d{4}-\d{2}-\d{2}/.test(String(dateISO)) ? String(dateISO).slice(0, 10) : new Date().toLocaleDateString("sv-SE");
-    const spec = [{ k: "child", type: "pick", label: t("fam.child"), value: evKid || (kids0.length === 1 ? kids0[0].id : null), opts: kids0.map((k) => [k.id, whoM(k) + `<small>${x(k.name)}</small>`]) },
-      { k: "title", type: "text", label: t("fam.titleLabel"), value: ev ? ev.title : "", req: true, max: 120 },
-      { k: "day", type: "date", label: t("fam.dayLabel"), value: day0, req: true },
-      { k: "all", type: "seg", label: t("fam.allDay"), value: ev && ev.all_day ? "1" : "0", opts: [["0", DIR.time[1]], ["1", IC.cal + t("fam.allDaySmall")]], onpick: (v, f) => { for (const k of ["st", "en"]) f.nascondi(k, v === "1"); } },
-      { k: "st", type: "time", label: t("common.from"), value: ev && !ev.all_day ? loc.hm : "15:00" },
-      { k: "en", type: "time", label: t("common.at"), value: ev && !ev.all_day ? locEnd.hm : "16:00" },
-      { k: "place", type: "text", label: t("fam.place"), value: ev ? ev.location || "" : "", max: 120 },
-      { k: "note", type: "text", label: t("common.note"), value: ev ? ev.description || "" : "", max: 500 }];
-    let made = ev ? ev.id : null;
-    const done = () => document.dispatchEvent(new Event("events-changed"));
-    const fapi = openForm(ev ? ev.title : t("fam.eventTitle"), IC.cal, spec, async (v) => {
-      const kid = RD.members.find((m) => m.id === v.child), all = v.all === "1";
-      const row = { title: v.title, all_day: all, location: v.place || "", status: "confirmed",
-        starts_at: all ? zonedISO(v.day, "00:00", tz) : zonedISO(v.day, v.st, tz), ends_at: all ? zonedISO(nextDay(v.day), "00:00", tz) : zonedISO(v.day, v.en, tz), description: v.note || "" };
-      const cal = await childCalendar(kid);
-      if (made) {
-        await optWrite((r) => sb.from("events").update({ ...r, calendar_id: cal }).eq("id", made).then(must), row, ["description"]);
-        if (evKid !== kid.id) { // cambio di figlio: prima la nuova riga, poi si toglie la vecchia
-          must(await sb.from("event_people").upsert({ event_id: made, member_id: kid.id, family_id: RD.family.id, role: "participant" }, { onConflict: "event_id,member_id,role" }));
-          if (evKid) must(await sb.from("event_people").delete().eq("event_id", made).eq("member_id", evKid).eq("role", "participant"));
-          evKid = kid.id;
-        }
-        return done();
-      }
-      const ins = await optWrite((r) => sb.from("events").insert({ ...r, calendar_id: cal, family_id: RD.family.id, created_by: RD.me.member_id }).select("id").single().then(must), row, ["description"]);
-      try { must(await sb.from("event_people").insert({ event_id: ins.id, member_id: kid.id, family_id: RD.family.id, role: "participant" })); }
-      catch (e) { await sb.from("events").delete().eq("id", ins.id); throw e; } // niente evento senza il suo figlio
-      made = ins.id; evKid = kid.id; done();
-    }, ev ? async () => { must(await sb.from("events").delete().eq("id", ev.id)); done(); } : null,
-    (v) => need(v.child, t("fam.childQ")) || need(v.title, t("fam.titleQ")) || need(/^\d{4}-\d{2}-\d{2}$/.test(v.day), t("fam.dayQ")) || need(v.all === "1" || (v.st && v.en && v.en > v.st), t("fam.timeQ")));
-    if (fapi) for (const k of ["st", "en"]) fapi.nascondi(k, !!(ev && ev.all_day));
-  }
-  /* Impegni dei figli: sempre sui dati VERI della famiglia, anche con l'Anteprima accesa nella pagina Famiglia.
-     Se qualcosa impedisce di aprire il modulo, lo si dice (prima il «+» non faceva nulla). */
-  let RD = null;
-  function ceSay(msg) { if (window.FJ_MODULO) { FJ_MODULO.avviso(IC.cal, t("fam.event"), msg); return false; } const d = dialog(); current = { spec: [], save: async () => {}, remove: null, check: () => "" }; d.querySelector("form").innerHTML = `<div class="fm-h">${IC.cal}<h2>${t("fam.event")}</h2></div><p class="form-error" role="alert">${x(msg)}</p><div class="actions"><button type="button" class="btn" data-fx="cancel">${t("common.close")}</button></div>`; if (!d.open) d.showModal(); return false; }
-  async function readyForChildEvents() {
-    try {
-      if (!F.demo && (!F.d || !F.d.family)) await F.reload();
-      RD = F.demo ? (await Remote.load()).d : F.d;
-    } catch (e) { return ceSay(e.message); }
-    if (!RD || !RD.family) return ceSay(t("fam.noFamily"));
-    if (!RD.me || RD.me.role !== "adult") return ceSay(t("fam.adultsOnly"));
-    if (!RD.members.some((m) => m.role !== "adult")) return ceSay(t("fam.noKids"));
-    return true;
-  }
 
   /* ---------- verso il resto dell'app ---------- */
   let hasFamily = null;
@@ -1007,19 +385,9 @@
     children: () => childList().map((m) => ({ id: m.id, name: m.name, color: memberColor(m) })),
     isAdult: () => isAdult(),
     /** Nuovo impegno di un figlio (solo adulti, solo app: nessuna scrittura su Google). */
-    async newChildEvent(dateISO) { if (window.FJ_FORME) return FJ_FORME.nuovoImpegno(dateISO); if (await readyForChildEvents()) await childEventForm(dateISO, null, null); },
+    newChildEvent: (dateISO) => FJ_FORME.nuovoImpegno(dateISO),
     /** Modifica o elimina (cestino a due tocchi) un impegno creato dall'app; gli eventi di Google non si aprono. */
-    async editChildEvent(eventId) {
-      if (window.FJ_FORME) return FJ_FORME.modificaImpegno(eventId);
-      if (!(await readyForChildEvents())) return;
-      const r = await sb.from("events").select("*").eq("id", eventId).limit(1);
-      const ev = !r.error && r.data && r.data[0]; if (!ev || ev.google_event_id) return;
-      const pe = await sb.from("event_people").select("member_id").eq("event_id", eventId).eq("role", "participant");
-      const cal = await sb.from("calendars").select("owner_member_id").eq("id", ev.calendar_id).limit(1);
-      const kidIds = new Set(RD.members.filter((m) => m.role !== "adult").map((k) => k.id));
-      const kid = ((!pe.error && pe.data) || []).map((z) => z.member_id).find((id) => kidIds.has(id)) || (!cal.error && cal.data[0] && kidIds.has(cal.data[0].owner_member_id) ? cal.data[0].owner_member_id : null);
-      await childEventForm(null, ev, kid);
-    },
+    editChildEvent: (eventId) => FJ_FORME.modificaImpegno(eventId),
     /** Apre la pagina Famiglia (dal menu): "all" = gestione, "wizard" = guida passo passo. */
     open(mode) {
       F.mode = mode === "wizard" ? "wizard" : "all";
@@ -1052,7 +420,6 @@
         return r.error || !r.data.length ? null : r.data[0].display_name;
       } catch { return null; }
     },
-    render: () => F.render(),
     /** Per la pagina Preact (web/src/pagine/Famiglia.tsx): dati e stato della pagina, in sola lettura, con i calcoli che restano qui. */
     vista: () => ({ st: F.st, err: F.err, calErr: F.calErr || "", demo: F.demo, mode: F.mode, step: F.step, d: F.d, adulto: isAdult(), turni: shiftWork(), vistaTurni: slotView(),
       nonCoperti: uncoveredCount(), esempio: COVT().ui.example, colore: (m) => memberColor(m), coloreSupporto: (s) => supColor(s) }),
@@ -1062,8 +429,8 @@
       whoM, whoS, mem, sup, kids, workOf, availOf, chainOf, same, routineAt, missingDays, isOut, shiftWork, mondayOf, actOf, kindFrom, slotKl, t5, isAdult, setCommon,
       passi: SECTIONS.length, azzeraFamiglia: () => { hasFamily = null; } }),
     setCommon,
-    slotFromRoutine: (rid) => slotFromRoutine(rid),
-    editSlot: (id) => (window.FJ_FORME ? FJ_FORME.MODULI.slots(id) : FORMS.slots(id)),
+    slotFromRoutine: (rid) => FJ_FORME.turnoDaRoutine(rid),
+    editSlot: (id) => FJ_FORME.MODULI.slots(id),
     /** Trasforma una routine nel suo turno, senza nessuno assegnato: poi ogni giorno si copre da solo (sostituto o «Ci sono io»). */
     async materialise(rid) {
       const r = F.d.routines.find((z) => z.id === rid); if (!r) throw new Error(t("fam.routineQ"));
@@ -1074,18 +441,10 @@
       await F.reload();
       return made.id;
     },
-    /** Apre il form della variazione di un giorno (solo adulti, con la 0020 online). */
     /** Orario straordinario in un giorno anche senza fascia standard: si sceglie la persona (adulti), poi il modulo del giorno. */
     canEditDay: () => isAdult() && (F.demo || F.d.member_work_overrides != null),
-    pickDay(date) {
-      if (window.FJ_FORME) return FJ_FORME.scegliGiorno(date);
-      if (!isAdult() || !(F.demo || F.d.member_work_overrides != null)) return;
-      const ad = F.d.members.filter((m) => m.role === "adult");
-      if (ad.length === 1) return FORMS.day(ad[0].id + "|" + date);
-      openForm(t("fam.workOn", { date: date.split("-").reverse().join("/") }), IC.work, [{ k: "who", type: "pick", label: t("fam.whoLabel"), value: ad[0].id, opts: ad.map((m) => [m.id, whoM(m) + `<small>${x(m.name)}</small>`]) }],
-        async (v) => { setTimeout(() => FORMS.day(v.who + "|" + date), 60); }, null, (v) => need(v.who, t("fam.whoQ")));
-    },
-    editDay(memberId, date) { if (window.FJ_FORME) return FJ_FORME.modificaGiorno(memberId, date); if (isAdult() && (F.demo || F.d.member_work_overrides !== null)) FORMS.day(memberId + "|" + date); },
+    pickDay: (date) => FJ_FORME.scegliGiorno(date),
+    editDay: (memberId, date) => FJ_FORME.modificaGiorno(memberId, date),
     /** Orari di lavoro e periodi «fuori» per la griglia della settimana (null se i dati non sono pronti). */
     availability() {
       const d = F.d; if (!d || F.st !== "ok") return null;
