@@ -1157,6 +1157,8 @@ body[data-tab]:not([data-tab="week"]) .homebtn { display: inline-grid; place-ite
 
 /* InBox: turni dei figli del giorno (chip .cov della griglia; i miei pieni, gli altri solo bordo) */
 .ib-cvs { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line); }
-.ib-cv { cursor: default; font-size: 13px; padding: 3px 6px 3px 4px; }
+.ib-cv { cursor: pointer; font-size: 13px; padding: 3px 6px 3px 4px; }
 .ib-cv:hover { outline: 0; }
 .ib-cv.mine { background: color-mix(in srgb, var(--st) 22%, var(--panel)); border-width: 2px; border-left-width: 6px; }
+
+.ib-td[data-covrow] { cursor: pointer; }

@@ -17,10 +17,9 @@
 // nullo = tutti i figli), con motivo holiday o strike. Non nasce per sick (il figlio malato e' un altro caso: non c'e'
 // una fascia scolastica da coprire ma una giornata intera, si gestira' a parte) ne' per other (motivo generico,
 // predefinito delle righe vecchie). Un'eccezione con slot_id annulla solo quel turno, come prima: nessuna custodia;
-// . D giorno di scuola di X, REGOLA GENERALE: X ha almeno un turno scuola (entrata/uscita) valido quel giorno della
-// settimana; la fascia va dal primo all'ultimo di quei turni (i turni che la chiusura toglie diventano un solo turno di
-// custodia). Ripiego se non ha turni scuola quel giorno: l'orario scolastico member_work_hours (0028, settimane A/B
-// 0024). Una variazione del giorno (0020) senza orari = niente scuola = niente turno.
+// . D giorno di scuola di X: la fascia e' la GIORNATA SCOLASTICA di X, l'orario scolastico member_work_hours (0028, settimane
+// A/B 0024, variazione del giorno 0020). Ripiego se X non ha orario quel giorno: dal primo all'ultimo turno scuola valido
+// quel giorno. Una variazione del giorno (0020) senza orari = niente scuola = niente turno.
 // Finestra: dalla fascia, meno il tragitto del turno d'entrata (il primo per ora) e piu' quello del turno d'uscita
 // (l'ultimo per ora); senza turno 0; almeno 1 minuto. Nessun luogo, nessuna auto. Ora del turno (at) = inizio fascia.
 // Catena: unione ordinata senza doppioni delle catene dei turni scuola di X validi in D (entrata poi uscita): prima i
@@ -277,18 +276,16 @@ function careOccurrences(input, date) {
     const school = input.slots.filter((s) => s.childId === kid.id && (s.kind === "school_in" || s.kind === "school_out"));
     const today = school.filter((s) => s.weekdays.includes(wd) && !(s.validFrom && date < s.validFrom) && !(s.validTo && date > s.validTo));
     const ins = today.filter((s) => s.kind === "school_in").sort(byAt), outs = today.filter((s) => s.kind === "school_out").sort(byAt).reverse();
-    // Fascia: REGOLA GENERALE = dal primo all'ultimo turno scuola di quel giorno (i turni che la chiusura toglie diventano
-    // un solo turno di custodia). Senza turni scuola quel giorno, ripiego sull'orario scolastico (member_work_hours, 0028).
-    // Una variazione del giorno senza orari (0020) dice che quel giorno la scuola non c'e': niente custodia.
+    // Fascia: la GIORNATA SCOLASTICA del figlio (orario scolastico member_work_hours, 0028, con A/B e variazione del giorno 0020).
+    // Ripiego, se il figlio non ha orario quel giorno: dal primo all'ultimo turno scuola. Una variazione del giorno senza
+    // orari dice che quel giorno la scuola non c'e': niente custodia.
     const ov = (input.workOverrides || []).find((x) => x.memberId === kid.id && x.date === date);
     if (ov && !(ov.starts && ov.ends)) continue;
+    const hours = schoolHours(input, kid, date);
     let lo, hi;
-    if (today.length) { lo = Math.min(...today.map((s) => hm(s.at))); hi = Math.max(...today.map((s) => hm(s.at))); }
-    else {
-      const hours = schoolHours(input, kid, date);
-      if (!hours.length) continue;
-      lo = Math.min(...hours.map((h) => h.lo)); hi = Math.max(...hours.map((h) => h.hi));
-    }
+    if (hours.length) { lo = Math.min(...hours.map((h) => h.lo)); hi = Math.max(...hours.map((h) => h.hi)); }
+    else if (today.length) { lo = Math.min(...today.map((s) => hm(s.at))); hi = Math.max(...today.map((s) => hm(s.at))); }
+    else continue;
     const travel = (s) => (s ? Math.max(0, Number(s.travelMinutes) || 0) : 0);
     const tIn = travel(ins[0]), tOut = travel(outs[0]);
     const src = today.length ? [...ins, ...outs] : [...school].sort((a, b) => (a.kind === b.kind ? byAt(a, b) : a.kind === "school_in" ? -1 : 1));
@@ -428,8 +425,8 @@ function check(input, o, who, override, people, forced) {
     if (!supportFree(s, o.from, o.to, input.timezone)) {
       reasons.push({ code: s.availability.length ? "unavailable" : "no_availability", who, from: new Date(o.from).toISOString(), to: new Date(o.to).toISOString() });
       // la disponibilita' dichiarata di una figura di supporto e' solo un'indicazione: se l'hanno scelta per quel giorno
-      // (sostituto del giorno) vale come «da confermare», non come esclusa
-      if (override) tentative = true; else busy = true;
+      // (sostituto del giorno) vale come sicura (non ha un account, nessuno potrebbe confermarla); resta la nota «fuori disponibilita'»
+      if (!override) busy = true;
     }
   }
   // un componente scelto per quel giorno (sostituto del giorno) ma occupato in calendario: come per le figure di supporto,
