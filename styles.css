@@ -494,6 +494,12 @@ button.fm-empty:hover { outline: 2px solid var(--ink); outline-offset: -1px; col
 .cov.s-tentative { border-style: dashed; border-left-style: solid; }
 .cov > svg { flex: none; color: var(--dim); }
 .cov:hover { outline: 2px solid var(--ink); outline-offset: -1px; }
+/* custodia (scuola chiusa): stesso colore di stato, ma chip pieno e barra laterale doppia, per distinguerla dai turni di entrata/uscita */
+.cov.care { background: color-mix(in srgb, var(--st) 22%, var(--panel)); border-left: 7px double var(--st); }
+.cov-big.care { background: color-mix(in srgb, var(--st) 14%, var(--panel)); }
+.cfm.cov-skip-now { display: inline-flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line); }
+.cfm.cov-skip-now svg { color: var(--red); }
+.cfm.cov-skip-now:hover { outline: 2px solid var(--red); outline-offset: -1px; }
 .cov-link { display: inline-flex; align-items: center; min-width: 0; }
 .cov-line { display: block; flex: none; width: 10px; height: 0; border-top: 1px solid var(--st); }
 .cov-r { display: inline-flex; padding: 1px; border: 1px solid var(--st); }
@@ -826,6 +832,12 @@ main.sw-on { position: relative; overflow-x: hidden; overflow-x: clip; }
 .fm-avrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -4px 0 10px 46px; }
 .fm-avrow .fm-slotlet { display: inline-flex; align-items: center; gap: 6px; }
 .fm-tag.away { cursor: pointer; background: none; border: 1px solid var(--ink); font: 700 13px var(--font); color: var(--ink); display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; }
+/* ferie / congedo (0032): bordo e icona col colore della persona; festivita' della famiglia */
+.fm-tag.lv { cursor: pointer; background: none; border: 1px solid var(--o); border-left-width: 4px; font: 700 13px var(--font); color: var(--ink); padding: 2px 8px; }
+.fm-tag.lv svg { color: var(--o); }
+.fm-tag.lv small { font: 600 11px var(--font); color: var(--dim); }
+span.fm-tag.lv { cursor: default; }
+.fm-tag.hol { border-color: var(--ink); } .fm-tag.hol svg { color: var(--ink); }
 
 /* mini-calendario dei turni (settimana tipo) */
 .fm-vseg { margin: 0 0 10px; }

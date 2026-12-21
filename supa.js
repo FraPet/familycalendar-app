@@ -1,7 +1,16 @@
 // Dati da Supabase (FamilyCalendar). Con l'accesso fatto, la PWA legge settimana, giorni e avvisi da qui;
 // senza accesso usa ancora il server locale. La chiave "publishable" e' pubblica per progetto: i dati li protegge la RLS.
-const SUPA_URL = "https://wbnriuztfnbjckencboh.supabase.co";
-const SUPA_KEY = "sb_publishable_yv7BsS-laYAOPrNCss-ASg_gE90Qoiu";
+// Sviluppo: su localhost, aprendo l'indirizzo con ?db=locale (si ricorda; ?db=online torna al progetto vero) l'app usa il database
+// locale di `supabase start` (scripts/locale/avvia.sh) con gli accessi di prova; ?as=alice entra come Alice. Mai attivo altrove.
+const LOCALE = (() => {
+  if (!["localhost", "127.0.0.1"].includes(location.hostname)) return false;
+  const q = new URLSearchParams(location.search), db = q.get("db");
+  if (db === "locale") localStorage.setItem("fcDb", "locale"); else if (db === "online") localStorage.removeItem("fcDb");
+  if (q.get("as")) localStorage.setItem("fcAs", q.get("as") === "alice" ? "alice" : "francesco");
+  return localStorage.getItem("fcDb") === "locale";
+})();
+const SUPA_URL = LOCALE ? "http://127.0.0.1:54321" : "https://wbnriuztfnbjckencboh.supabase.co";
+const SUPA_KEY = LOCALE ? "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH" : "sb_publishable_yv7BsS-laYAOPrNCss-ASg_gE90Qoiu";
 const TZ = "Europe/Rome";
 const CRIT_HOURS = [9, 16];
 const OWNER = { Francesco: "francesco", Alice: "alice" };
@@ -89,7 +98,7 @@ SUPA.declineInvite = async (id) => {
   const { error } = await sb.rpc("decline_invite", { p_invite: id });
   if (error) throw new Error(error.message);
 };
-SUPA.login = () => sb.auth.signInWithOAuth({
+SUPA.login = LOCALE ? () => sb.auth.signInWithPassword({ email: (localStorage.getItem("fcAs") || "francesco") + "@local.test", password: "locale-dev-1234" }) : () => sb.auth.signInWithOAuth({
   provider: "google",
   options: { redirectTo: new URL("./", location.href).href, scopes: "https://www.googleapis.com/auth/calendar.events", queryParams: { access_type: "offline", prompt: "consent" } },
 });

@@ -9,7 +9,29 @@
 //
 // Regole
 // - Occorrenze: giorni della settimana del turno (ISO 1 = lunedi' ... 7 = domenica, data locale della famiglia), periodo
-// di validita', meno i giorni di slot_exceptions (del turno o di tutta la famiglia).
+// di validita', meno i giorni di slot_exceptions (del turno, del figlio del turno (0031) o di tutta la famiglia).
+// - Turno di CUSTODIA (kind "care", 0031): generato al volo, non salvato. Se la scuola di un figlio e' chiusa e i genitori
+// lavorano, qualcuno deve stare con lui per tutta la fascia scolastica. Nasce per ogni figlio X (bambino o ragazzo) e
+// giorno D con:
+// . una slot_exception attiva in D SENZA turno (slot_id nullo), di X (child_id = X) o di tutta la famiglia (child_id
+// nullo = tutti i figli), con motivo holiday o strike. Non nasce per sick (il figlio malato e' un altro caso: non c'e'
+// una fascia scolastica da coprire ma una giornata intera, si gestira' a parte) ne' per other (motivo generico,
+// predefinito delle righe vecchie). Un'eccezione con slot_id annulla solo quel turno, come prima: nessuna custodia;
+// . D giorno di scuola di X: almeno una fascia in member_work_hours (0028) quel giorno della settimana, con le settimane
+// A/B (0024); una variazione del giorno (member_work_overrides, 0020) sostituisce le fasce (senza orari = niente
+// scuola = niente turno; con orari = quella fascia). Senza orario scolastico, sabato e domenica di norma: nessun turno.
+// Finestra: dall'inizio della prima fascia scolastica alla fine dell'ultima, meno il tragitto del turno d'entrata
+// (school_in di X valido in D, il primo per ora) e piu' quello del turno d'uscita (school_out, l'ultimo per ora);
+// senza turno 0; almeno 1 minuto. Nessun luogo, nessuna auto. Ora del turno (at) = inizio della prima fascia.
+// Catena: unione ordinata senza doppioni delle catene dei turni scuola di X validi in D (entrata poi uscita): prima i
+// principali di ciascun turno, poi i sostituti nell'ordine dei turni; senza turni scuola quel giorno, quelli di X di
+// qualunque giorno. Sceglie il motore e non una tabella: cambiando la catena dei turni scuola cambia anche questa.
+// Id sintetico stabile "care:<childId>:<data>" (careSlotId/careRef): sostituzione, «Ci sono io», «Rimuovi
+// assegnatario» e «Chiedi aiuto» del giorno si riferiscono al turno con questo id. Nel database (0033) quelle righe
+// hanno child_id al posto di slot_id: refSlotId le risolve sull'id sintetico (unico punto, anche dentro
+// computeCoverage), slotColumns fa il contrario per scriverle. Copre UNA persona per tutta la finestra: un genitore libero solo a
+// meta' giornata non copre (niente staffette, per ora). Non ingloba e non e' inglobata dalle routine; i turni scuola
+// di X di quel giorno non ci sono (li toglie la stessa eccezione), quindi non si sovrappone a loro.
 // - Turno nato da una routine (critical_slots.routine_id) INGLOBATO: non c'e' in un giorno in cui, per lo stesso figlio
 // e lo stesso tipo (entrata con entrata...), c'e' un altro turno attivo (non della stessa routine) con l'ora dentro la
 // fascia della routine, estremi compresi (fascia d'entrata 08:15-10:15, Alice porta Ludo alle 09:00: il turno delle
@@ -38,6 +60,14 @@
 // Senza parita' = ogni settimana; parita' senza data valida = ogni settimana (prudente: non libera nessuno).
 // Orario di un solo giorno (member_work_overrides, 0020): sostituisce le fasce standard di quella data (nessuna =
 // libero; altrimenti «Francesco è al lavoro 14:00-18:00 (orario del giorno)»); non tocca periodi ed eventi.
+// Festivita' e ferie (0032): in un giorno (data locale della famiglia, intervalli con estremi compresi, anche a
+// cavallo dell'anno) coperto da una festivita' della famiglia (family_holidays, solo per gli ADULTI) o da ferie /
+// congedo della persona (member_leaves, adulti e ragazzi) le sue fasce di lavoro non occupano: ne' quelle standard
+// (A/B comprese) ne' la variazione del giorno, che perde. La persona e' libera dal lavoro (anche per la custodia).
+// Restano gli eventi in cui partecipa, i periodi «non disponibile» (sono un impegno), le proposte e le figure di
+// supporto. Una festivita' NON toglie la scuola ai figli (bambini e ragazzi): la scuola chiusa e' una slot_exception
+// (0012/0031), ed e' quella a generare la custodia; le ferie di un ragazzo lo liberano per coprire turni ma non
+// cambiano la sua fascia scolastica per la custodia. Campi assenti = nessuna festivita', nessuna ferie (come prima).
 // - Figura di supporto (senza calendario): libera se la finestra sta dentro una sua fascia di disponibilita'.
 // - Un bambino non copre turni; il figlio del turno non copre il proprio (vale anche per i ragazzi).
 // - Persone e auto sono beni comuni: in ordine di orario, chi copre gia' un turno sovrapposto non e' libero, salvo stesso
@@ -47,12 +77,19 @@
 // ha una proposta o un evento di tutto il giorno: da confermare), forced («Ci sono io»), uncovered (nessuno libero, o
 // nessuna auto).
 
+/** "care" = turno di custodia generato dal motore (0031), mai salvato in critical_slots. */
+
 /** Fascia ricorrente di lavoro (member_work_hours, 0019): in quei giorni e in quell'ora la persona NON e' disponibile.
  * Settimane alternate (0024, facoltative): weekParity "A" o "B" = solo nelle settimane A o B, contate da parityFrom
  * ("YYYY-MM-DD", lunedi' della prima settimana A); assenti o nulle = ogni settimana. */
 
 /** Orario di lavoro di un solo giorno (member_work_overrides, 0020): SOSTITUISCE le fasce standard di quel giorno;
  * starts/ends nulli = libero tutto il giorno (nessuna fascia), altrimenti la sola fascia starts-ends. */
+
+/** Festivita' / chiusura della famiglia (family_holidays, 0032): giorni startsOn..endsOn compresi ("YYYY-MM-DD" locali).
+ * Libera dal lavoro gli adulti; non tocca la scuola dei figli. */
+
+/** Ferie / congedo / altro di una persona (member_leaves, 0032): giorni startsOn..endsOn compresi; libera dal lavoro. */
 
 /** Periodo di non disponibilita' (member_unavailability, 0019): giorni from..to compresi; senza orari = giornate intere,
  * con orari = quella fascia in ogni giorno del periodo. */
@@ -61,6 +98,12 @@
 
 /** Routine del figlio (tabella routines, 0012): serve solo la fascia per inglobare i turni che ne nascono. */
                                                                                                                                  // "HH:MM" locali
+
+/** Giorni senza turno (slot_exceptions, 0012): di un turno (slotId), di un figlio (childId, 0031) o di tutta la famiglia
+ * (entrambi nulli). reason: holiday | strike | sick | other (holiday e strike senza turno generano la custodia). */
+
+/** Riferimento di una riga del giorno: un turno salvato (slotId, anche l'id sintetico della custodia) oppure, come nel
+ * database dalla 0033, la custodia di un figlio (childId, slotId vuoto) nel giorno `date` della riga. */
 
 /** Sostituzione per un solo giorno (tabella slot_substitutions, 0016). */
 
@@ -146,8 +189,51 @@ const whoOf = (a) =>
   a.memberId ? { type: "member", id: a.memberId } : a.supportId ? { type: "support", id: a.supportId } : null;
 const place = (s) => String(s.location || "").trim().toLowerCase();
 
-// ---------- occorrenze ----------
+// ---------- festivita' e ferie (0032) ----------
+/** Il componente e' libero dal lavoro in quel giorno locale? Ferie/congedo suoi (qualunque ruolo le abbia nei dati) o
+ * festivita' della famiglia se e' un adulto. Estremi compresi; confronto tra stringhe "YYYY-MM-DD" (anche a cavallo
+ * dell'anno). Senza dati: no. */
+function offWork(input, m, date) {
+  if (!m) return false;
+  const inside = (a, b) => !!a && !!b && String(a).slice(0, 10) <= date && date <= String(b).slice(0, 10);
+  if ((input.leaves || []).some((l) => l.memberId === m.id && inside(l.startsOn, l.endsOn))) return true;
+  return m.role === "adult" && (input.holidays || []).some((h) => inside(h.startsOn, h.endsOn));
+}
 
+// ---------- turno di custodia (0031) ----------
+/** Id sintetico e stabile del turno di custodia del figlio in quel giorno. */
+const careSlotId = (childId, date) => `care:${childId}:${date}`;
+/** Figlio e giorno di un id di custodia, null se non lo e'. */
+function careRef(slotId) {
+  const m = /^care:(.+):(\d{4}-\d{2}-\d{2})$/.exec(String(slotId || ""));
+  return m ? { childId: m[1], date: m[2] } : null;
+}
+/** Id del turno a cui si riferisce una riga del giorno (sostituzione, «Ci sono io», rimozione, richiesta d'aiuto): il
+ * turno salvato (slotId) o, senza, la custodia del figlio (childId, 0033) in quel giorno. "" se manca tutto. */
+function refSlotId(x) {
+  return x.slotId ? String(x.slotId) : x.childId ? careSlotId(String(x.childId), String(x.date).slice(0, 10)) : "";
+}
+/** Colonne del database per scrivere una riga del giorno su un turno (0033): { child_id } per la custodia, altrimenti
+ * { slot_id }. Solo la colonna che serve: senza la 0033 online le righe dei turni salvati si scrivono come prima. */
+function slotColumns(slotId) {
+  const c = careRef(slotId);
+  return c ? { child_id: c.childId } : { slot_id: slotId };
+}
+/** Righe del giorno con slotId risolto (refSlotId): il motore confronta solo slotId. */
+function withRefs(input) {
+  const fix = (list) => list && list.map((x) => (x.slotId ? x : { ...x, slotId: refSlotId(x) }));
+  return { ...input, overrides: fix(input.overrides), forcings: fix(input.forcings), skips: fix(input.skips) };
+}
+/** Turno per le etichette: quello salvato o, per la custodia, uno sintetico senza ora (l'ora cambia col giorno). */
+function slotOf(slotId, slots) {
+  const s = slots.find((z) => z.id === slotId);
+  if (s) return s;
+  const c = careRef(slotId);
+  return c ? { id: String(slotId), childId: c.childId, kind: "care", weekdays: [weekdayIso(c.date)], at: "", location: "", travelMinutes: 0, needsCar: false } : null;
+}
+
+// ---------- occorrenze ----------
+                                                                                                   // chain: solo la custodia
 function occurrencesOf(input, first, days) {
   const out = [];
   for (let i = 0; i < days; i++) {
@@ -156,15 +242,58 @@ function occurrencesOf(input, first, days) {
     for (const slot of input.slots) {
       if (!slot.weekdays.includes(wd)) continue;
       if ((slot.validFrom && date < slot.validFrom) || (slot.validTo && date > slot.validTo)) continue;
-      if (input.exceptions.some((x) => (!x.slotId || x.slotId === slot.id) && x.startsOn <= date && date <= x.endsOn)) continue;
+      if (input.exceptions.some((x) => (!x.slotId || x.slotId === slot.id) && (!x.childId || x.childId === slot.childId)
+        && x.startsOn <= date && date <= x.endsOn)) continue;
       const [h, mi] = String(slot.at).split(":").map(Number);
       const at = wallToMs(y, m, d, h, mi || 0, input.timezone);
       const travel = Math.max(0, Number(slot.travelMinutes) || 0);
       day.push({ slot, date, at, from: at - travel * MIN, to: at + Math.max(travel, 1) * MIN });
     }
-    out.push(...absorbRoutineSlots(input, day, y, m, d));
+    // la custodia si aggiunge dopo: non ingloba e non e' inglobata dalle routine
+    out.push(...absorbRoutineSlots(input, day, y, m, d), ...careOccurrences(input, date));
   }
   return out.sort((a, b) => a.from - b.from || a.at - b.at || (a.slot.id < b.slot.id ? -1 : a.slot.id > b.slot.id ? 1 : 0));
+}
+
+/** Fasce scolastiche del figlio in quel giorno (minuti locali): variazione del giorno (0020) o fasce standard con A/B.
+ * Festivita' e ferie (0032) qui non contano: la scuola chiusa la dice la slot_exception. */
+function schoolHours(input, m, date) {
+  const ov = (input.workOverrides || []).find((x) => x.memberId === m.id && x.date === date);
+  if (ov) return ov.starts && ov.ends ? [{ lo: hm(ov.starts), hi: hm(ov.ends) }] : [];
+  const wd = weekdayIso(date);
+  return (m.workHours || []).filter((w) => w.weekdays.includes(wd) && inParityWeek(w, date)).map((w) => ({ lo: hm(w.starts), hi: hm(w.ends) }));
+}
+
+/** Turni di custodia del giorno (vedi le regole in testa). */
+function careOccurrences(input, date) {
+  const closures = input.exceptions.filter((x) => !x.slotId && (x.reason === "holiday" || x.reason === "strike") && x.startsOn <= date && date <= x.endsOn);
+  if (!closures.length) return [];
+  const out = [], wd = weekdayIso(date), [y, mo, d] = date.split("-").map(Number);
+  const byAt = (a, b) => hm(a.at) - hm(b.at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  for (const kid of input.members) {
+    if (kid.role === "adult" || !closures.some((x) => !x.childId || x.childId === kid.id)) continue;
+    const hours = schoolHours(input, kid, date);
+    if (!hours.length) continue;
+    const lo = Math.min(...hours.map((h) => h.lo)), hi = Math.max(...hours.map((h) => h.hi));
+    // turni scuola del figlio validi quel giorno (ignorando l'eccezione, che li toglie); se non ce ne sono, quelli di
+    // qualunque giorno (per la catena; il tragitto resta 0 se il turno non c'e' quel giorno)
+    const school = input.slots.filter((s) => s.childId === kid.id && (s.kind === "school_in" || s.kind === "school_out"));
+    const today = school.filter((s) => s.weekdays.includes(wd) && !(s.validFrom && date < s.validFrom) && !(s.validTo && date > s.validTo));
+    const ins = today.filter((s) => s.kind === "school_in").sort(byAt), outs = today.filter((s) => s.kind === "school_out").sort(byAt).reverse();
+    const travel = (s) => (s ? Math.max(0, Number(s.travelMinutes) || 0) : 0);
+    const tIn = travel(ins[0]), tOut = travel(outs[0]);
+    const src = today.length ? [...ins, ...outs] : [...school].sort((a, b) => (a.kind === b.kind ? byAt(a, b) : a.kind === "school_in" ? -1 : 1));
+    const lists = src.map((s) => input.assignees.filter((a) => a.slotId === s.id).sort((a, b) => a.position - b.position)
+      .map(whoOf).filter((w) => !!w));
+    const chain = [];
+    for (const w of [...lists.map((l) => l[0]), ...lists.flatMap((l) => l.slice(1))]) if (w && !chain.some((z) => whoKey(z) === whoKey(w))) chain.push(w);
+    const at = wallToMs(y, mo, d, Math.floor(lo / 60), lo % 60, input.timezone), end = wallToMs(y, mo, d, Math.floor(hi / 60), hi % 60, input.timezone);
+    const from = at - tIn * MIN, to = Math.max(end + tOut * MIN, from + MIN);
+    const slot = { id: careSlotId(kid.id, date), childId: kid.id, kind: "care", weekdays: [wd], at: `${pad(Math.floor(lo / 60))}:${pad(lo % 60)}`,
+      location: "", travelMinutes: 0, needsCar: false };
+    out.push({ slot, date, at, from, to, chain });
+  }
+  return out;
 }
 
 /** Turni di routine inglobati da un altro turno attivo dello stesso figlio e tipo dentro la fascia della routine. */
@@ -224,8 +353,9 @@ function blocksOf(input, who, o) {
     const wd = weekdayIso(date);
     // orario del giorno (0020): sostituisce le fasce standard di quella data (anche per ogni pezzo a cavallo della mezzanotte)
     const ov = (input.workOverrides || []).find((x) => x.memberId === who.id && x.date === date);
-    const hours = ov
-      ? (ov.starts && ov.ends ? [{ weekdays: [wd], starts: ov.starts, ends: ov.ends, label: COVERAGE_TEXT.dayHours }] : [])
+    // festivita' o ferie (0032): nessuna fascia quel giorno, vince anche sull'orario del giorno; periodi ed eventi restano
+    const hours = offWork(input, m, date) ? []
+      : ov ? (ov.starts && ov.ends ? [{ weekdays: [wd], starts: ov.starts, ends: ov.ends, label: COVERAGE_TEXT.dayHours }] : [])
       : (m && m.workHours) || [];
     // orari spezzati (piu' fasce lo stesso giorno, es. 08:00-12:00 e 14:00-18:00): ognuna occupa solo la sua ora, nella
     // pausa la persona e' libera; in ordine di orario, cosi' le motivazioni non dipendono dall'ordine delle righe nel db
@@ -304,13 +434,14 @@ function check(input, o, who, override, people, forced) {
 }
 
 /** Copertura di tutti i turni da `first` (giorno locale "YYYY-MM-DD") per `days` giorni, in ordine di orario. */
-function computeCoverage(input, first, days) {
+function computeCoverage(input0, first, days) {
+  const input = withRefs(input0); // righe della custodia salvate con child_id (0033)
   // Si parte dal giorno prima: un turno della sera prima (o a cavallo della mezzanotte) puo' gia' occupare persone e auto.
   const occs = occurrencesOf(input, addDays(first, -1), days + 1);
   const people = new Map (), cars = new Map ();
   const out = [];
   for (const o of occs) {
-    const base = input.assignees.filter((a) => a.slotId === o.slot.id).sort((a, b) => a.position - b.position)
+    const base = o.chain || input.assignees.filter((a) => a.slotId === o.slot.id).sort((a, b) => a.position - b.position)
       .map(whoOf).filter((w) => !!w);
     const ovRow = (input.overrides || []).find((x) => x.slotId === o.slot.id && x.date === o.date);
     const ov = ovRow ? whoOf(ovRow) : null;
@@ -374,8 +505,9 @@ function computeCoverage(input, first, days) {
 /** Chi potrebbe coprire quel turno in quel giorno (per la scelta di un sostituto): componenti adulti e ragazzi (non il
  * figlio del turno) e figure di supporto, ciascuno valutato come se fosse la sostituzione del giorno (senza la sua
  * eventuale rimozione di quel giorno: sceglierlo la toglie). */
-function possibleSubstitutes(input, slotId, date) {
-  const slot = input.slots.find((s) => s.id === slotId);
+function possibleSubstitutes(input0, slotId, date) {
+  const input = withRefs(input0);
+  const slot = slotOf(slotId, input.slots); // anche la custodia (0031): figlio dall'id sintetico
   if (!slot) return [];
   const pool = [
     ...input.members.filter((m) => m.role !== "child" && m.id !== slot.childId).map((m) => ({ type: "member", id: m.id })),
@@ -398,7 +530,7 @@ function possibleSubstitutes(input, slotId, date) {
 const COVERAGE_TEXT = {
   title: "Copertura",
   status: { covered: "Coperto", substitute: "Sostituto", tentative: "Da confermare", forced: "Ci sono io", uncovered: "Scoperto" },
-  kind: { school_in: "Entrata", school_out: "Uscita", sport: "Sport", other: "Turno" },
+  kind: { school_in: "Entrata", school_out: "Uscita", sport: "Sport", other: "Turno", care: "Custodia" },
   reason: {
     busy: "{who} ha {title} {from}-{to}",
     allday: "{who} ha {title} (tutto il giorno)",
@@ -447,12 +579,12 @@ function whoName(w, n) {
   const x = list.find((z) => z.id === w.id);
   return x ? x.name : "?";
 }
-/** Turno in breve: "Uscita Ludo 16:15", "Entrata Ludo 08:30" (etichetta del turno se c'e'). */
+/** Turno in breve: "Uscita Ludo 16:15", "Entrata Ludo 08:30" (etichetta del turno se c'e'); custodia: "Custodia Ludo". */
 function slotName(slotId, n) {
-  const s = n.slots.find((z) => z.id === slotId);
+  const s = slotOf(slotId, n.slots);
   if (!s) return "?";
   const child = n.members.find((m) => m.id === s.childId);
-  return `${s.label || COVERAGE_TEXT.kind[s.kind] || COVERAGE_TEXT.kind.other}${child ? " " + child.name : ""} ${hhmm(s.at)}`;
+  return `${s.label || COVERAGE_TEXT.kind[s.kind] || COVERAGE_TEXT.kind.other}${child ? " " + child.name : ""}${s.at ? " " + hhmm(s.at) : ""}`;
 }
 const dm = (date) => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 /** «il 15/12», «dal 15/12 al 18/12», con la fascia se c'e': «dal 15/12 al 18/12, 10:00-12:00». */
@@ -472,5 +604,5 @@ function describe(r, n) {
   };
   return t.replace(/\{(\w+)\}/g, (_, k) => vals[k] ?? "");
 }
-root.COVERAGE = { wallToMs, localDate, addDays, weekdayIso, weekParityOf, isProposalTitle, whoKey, whoFromKey, computeCoverage, possibleSubstitutes, COVERAGE_TEXT, shortTime, hhmm, whoName, slotName, describe };
+root.COVERAGE = { wallToMs, localDate, addDays, weekdayIso, weekParityOf, isProposalTitle, whoKey, whoFromKey, offWork, careSlotId, careRef, refSlotId, slotColumns, slotOf, computeCoverage, possibleSubstitutes, COVERAGE_TEXT, shortTime, hhmm, whoName, slotName, describe };
 })(typeof window !== "undefined" ? window : globalThis);

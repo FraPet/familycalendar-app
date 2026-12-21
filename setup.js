@@ -5,7 +5,8 @@
    non scrive nulla nel database. Modificano solo gli adulti (lo impone anche la RLS). Da qui la Settimana prende anche i
    dati per la riga «Copertura» (motore in coverage.js) e salva le sostituzioni di un giorno (slot_substitutions, 0016)
    e il «Ci sono io» di un adulto per un giorno (slot_forcings, 0017) e le persone tolte da un turno per un giorno
-   («Rimuovi assegnatario», slot_skips, 0030).
+   («Rimuovi assegnatario», slot_skips, 0030). Sul turno di custodia (id sintetico "care:<figlio>:<data>", 0031) queste
+   righe e le richieste di aiuto si scrivono con child_id al posto di slot_id (0033): COVERAGE.slotColumns / refSlotId.
    Si carica prima di app.js: usa le sue funzioni (state, render, NAME) solo quando viene chiamato. */
 (() => {
   const PALETTE = ["#1d3fbb", "#d1417f", "#0f766e", "#c2410c", "#7c3aed", "#15803d", "#b45309", "#475569"];
@@ -48,6 +49,8 @@
     teen: SV('<circle cx="12" cy="8" r="2.6"/><path d="M8 21v-6a4 4 0 0 1 8 0v6"/>', 16),
     child: SV('<circle cx="12" cy="11" r="2.2"/><path d="M9 21v-4a3 3 0 0 1 6 0v4"/>', 16),
     yes: SV('<path d="M4 12.5l5 5L20 6.5"/>', 16), no: SV('<path d="M6 6l12 12M18 6L6 18"/>', 16),
+    hol: SV('<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6-4.5-4.2 6.1-.7z"/>', 16),
+    leave: SV('<path d="M3 11a9 9 0 0 1 18 0z"/><path d="M12 11v9M8 20h8"/>', 16),
   };
   const ROLE = { adult: [t("role.adult"), IC.adult], teen: [t("role.teen"), IC.teen], child: [t("role.child"), IC.child] };
   const SUPPORT_KIND = { grandparent: t("sup.grandparent"), babysitter: t("sup.babysitter"), neighbor: t("sup.neighbor"), relative: t("sup.relative"), other: t("common.other") };
@@ -69,11 +72,15 @@
 
   const COVT = () => (window.COVERAGE ? COVERAGE.COVERAGE_TEXT : { ui: { example: "Esempio" } });
   const F = { st: "idle", demo: localStorage.getItem("famDemoOn") === "1", mode: "all", step: 0, d: null, err: "" };
-  const empty = () => ({ family: null, me: null, members: [], calendars: [], member_work_hours: [], member_unavailability: [], member_work_overrides: [], member_location_days: [], ...Object.fromEntries(TABLES.map((t) => [t, []])) });
+  const empty = () => ({ family: null, me: null, members: [], calendars: [], member_work_hours: [], member_unavailability: [], member_work_overrides: [], member_location_days: [], family_holidays: [], member_leaves: [], ...Object.fromEntries(TABLES.map((t) => [t, []])) });
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "x" + Date.now() + Math.random().toString(16).slice(2));
 
   /* ---------- dati: Supabase ---------- */
   const must = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
+  /** Colonna e valore del turno nelle righe del giorno: ["slot_id", id] o, per la custodia (0033), ["child_id", figlio]. */
+  const ref = (slot) => Object.entries(COVERAGE.slotColumns(slot))[0];
+  /** Turno di una riga letta dal database: slot_id o l'id sintetico della custodia (child_id + on_date, 0033). */
+  const rowSlot = (r) => COVERAGE.refSlotId({ slotId: r.slot_id || null, childId: r.child_id || null, date: String(r.on_date).slice(0, 10) });
   const Remote = {
     async load() {
       if (!window.SUPA) return { st: "nologin" };
@@ -91,10 +98,12 @@
       const res = await Promise.all([sb.from("members").select("id,name,role,color,user_id,email,created_at"),
         sb.from("calendars").select("id,name,display_name,owner_member_id,kind,created_at"), ...TABLES.map((t) => sb.from(t).select("*")),
         sb.from("families").select("timezone").eq("id", row.family_id), sb.from("slot_substitutions").select("*"), sb.from("slot_forcings").select("*"),
-        sb.from("member_work_hours").select("*"), sb.from("member_unavailability").select("*"), sb.from("member_work_overrides").select("*"), sb.from("help_requests").select("*"), sb.from("member_location_days").select("*"), sb.from("slot_skips").select("*")]);
+        sb.from("member_work_hours").select("*"), sb.from("member_unavailability").select("*"), sb.from("member_work_overrides").select("*"), sb.from("help_requests").select("*"), sb.from("member_location_days").select("*"), sb.from("slot_skips").select("*"),
+        sb.from("family_holidays").select("*"), sb.from("member_leaves").select("*"),
+        sb.from("slot_forcings").select("child_id").limit(1)]); // prova: la colonna c'e' solo con la 0033
       d.members = must(res[0]); d.calendars = must(res[1]);
       TABLES.forEach((t, i) => { d[t] = must(res[i + 2]); });
-      const [tz, subs, forc, wh, un, wo, hr, ld, skp] = res.slice(TABLES.length + 2);
+      const [tz, subs, forc, wh, un, wo, hr, ld, skp, hol, lvs, care] = res.slice(TABLES.length + 2);
       d.timezone = (!tz.error && tz.data[0] && tz.data[0].timezone) || "Europe/Rome";
       d.slot_substitutions = subs.error ? null : subs.data; // null = migrazione 0016 non ancora online
       d.slot_forcings = forc.error ? null : forc.data; // null = migrazione 0017 non ancora online
@@ -104,6 +113,9 @@
       d.member_work_overrides = wo.error ? null : wo.data; // null = migrazione 0020 non ancora online
       d.member_location_days = ld.error ? null : ld.data; // null = migrazione 0029 non ancora online
       d.help_requests = hr.error ? null : hr.data; // null = migrazione 0021 non ancora online
+      d.family_holidays = hol.error ? null : hol.data; // null = migrazione 0032 non ancora online
+      d.member_leaves = lvs.error ? null : lvs.data;
+      d.care_actions = !care.error; // false = migrazione 0033 non ancora online: sulla custodia niente azioni
       // stato degli inviti (solo gli adulti li leggono; senza la migrazione 0014 resta null)
       const inv = await sb.from("member_invites").select("member_id,status,expires_at").eq("status", "pending");
       d.member_invites = inv.error ? null : inv.data;
@@ -116,24 +128,26 @@
     async delWhere(t, col, v) { must(await sb.from(t).delete().eq(col, v)); },
     async setAssignees(slot, list) { must(await sb.rpc("set_slot_assignees", { p_slot: slot, p_list: list })); },
     async setSub(slot, date, who) { // sostituzione di un giorno: una per turno e giorno; who nullo = si torna alla catena
-      if (!who) return must(await sb.from("slot_substitutions").delete().eq("slot_id", slot).eq("on_date", date));
-      must(await sb.from("slot_substitutions").upsert({ slot_id: slot, family_id: fam(), on_date: date,
-        member_id: who.type === "member" ? who.id : null, support_id: who.type === "support" ? who.id : null }, { onConflict: "slot_id,on_date" }));
+      const [k, v] = ref(slot);
+      if (!who) return must(await sb.from("slot_substitutions").delete().eq(k, v).eq("on_date", date));
+      must(await sb.from("slot_substitutions").upsert({ [k]: v, family_id: fam(), on_date: date,
+        member_id: who.type === "member" ? who.id : null, support_id: who.type === "support" ? who.id : null }, { onConflict: k + ",on_date" }));
     },
     async setSkip(slot, date, who, on) { // «Rimuovi assegnatario» per un giorno: on = togli, altrimenti rimetti
-      const col = who.type === "member" ? "member_id" : "support_id";
-      if (!on) return must(await sb.from("slot_skips").delete().eq("slot_id", slot).eq("on_date", date).eq(col, who.id));
-      const r = await sb.from("slot_skips").insert({ slot_id: slot, family_id: fam(), on_date: date, [col]: who.id });
+      const col = who.type === "member" ? "member_id" : "support_id", [k, v] = ref(slot);
+      if (!on) return must(await sb.from("slot_skips").delete().eq(k, v).eq("on_date", date).eq(col, who.id));
+      const r = await sb.from("slot_skips").insert({ [k]: v, family_id: fam(), on_date: date, [col]: who.id });
       if (r.error && r.error.code !== "23505") must(r); // 23505: gia' tolta (doppio tocco o altro dispositivo)
     },
     async setForce(slot, date, data) { // «Ci sono io» a nome proprio; data nullo = annulla (la riga resta per l'avviso)
-      const me = F.d.me.member_id;
-      if (!data) return must(await sb.from("slot_forcings").update({ cancelled_at: new Date().toISOString() }).eq("slot_id", slot).eq("on_date", date).eq("member_id", me));
-      must(await sb.from("slot_forcings").upsert({ slot_id: slot, family_id: fam(), on_date: date, member_id: me,
-        leaves_at: data.leavesAt || null, note: data.note || "", cancelled_at: null }, { onConflict: "slot_id,on_date" }));
+      const me = F.d.me.member_id, [k, v] = ref(slot);
+      if (!data) return must(await sb.from("slot_forcings").update({ cancelled_at: new Date().toISOString() }).eq(k, v).eq("on_date", date).eq("member_id", me));
+      must(await sb.from("slot_forcings").upsert({ [k]: v, family_id: fam(), on_date: date, member_id: me,
+        leaves_at: data.leavesAt || null, note: data.note || "", cancelled_at: null }, { onConflict: k + ",on_date" }));
     },
     async askHelp(slot, date, recipient) { // «Chiedi aiuto»: il server ricava famiglia e stato, avvisa il destinatario
-      must(await sb.from("help_requests").insert({ slot_id: slot, on_date: date, requester_id: F.d.me.member_id, recipient_id: recipient }));
+      const [k, v] = ref(slot);
+      must(await sb.from("help_requests").insert({ [k]: v, on_date: date, requester_id: F.d.me.member_id, recipient_id: recipient }));
     },
     async answerHelp(r, accept) { // «Ci sono io» = prima la forzatura a mio nome, poi la risposta; «Non posso» = solo la risposta
       const up = must(await sb.from("help_requests").update({ status: accept ? "accepted" : "declined" }).eq("id", r.id).eq("status", "open").select("id"));
@@ -180,8 +194,8 @@
       this.put(d);
       return d;
     },
-    async load() { const d = this.get() || await this.seed(); for (const t of ["member_work_hours", "member_unavailability", "member_work_overrides", "member_location_days"]) d[t] = d[t] || []; return { st: "ok", d }; }, // dati salvati prima della 0019: tabelle nuove vuote
-    mut(fn) { const d = this.get() || empty(); for (const t of ["member_work_hours", "member_unavailability", "member_work_overrides", "member_location_days"]) d[t] = d[t] || []; const r = fn(d); this.put(d); return r; },
+    async load() { const d = this.get() || await this.seed(); for (const t of ["member_work_hours", "member_unavailability", "member_work_overrides", "member_location_days", "family_holidays", "member_leaves"]) d[t] = d[t] || []; return { st: "ok", d }; }, // dati salvati prima della 0019: tabelle nuove vuote
+    mut(fn) { const d = this.get() || empty(); for (const t of ["member_work_hours", "member_unavailability", "member_work_overrides", "member_location_days", "family_holidays", "member_leaves"]) d[t] = d[t] || []; const r = fn(d); this.put(d); return r; },
     async ins(t, row) { return this.mut((d) => { const r = { id: uuid(), created_at: new Date().toISOString(), ...row }; (d[t] = d[t] || []).push(r); return r; }); },
     async ups(t, row, onConflict) { const ks = onConflict.split(","); return this.mut((d) => { const a = (d[t] = d[t] || []); const r = a.find((z) => ks.every((k) => z[k] === row[k])); if (r) { Object.assign(r, row); return r; } const n = { id: uuid(), created_at: new Date().toISOString(), ...row }; a.push(n); return n; }); },
     async upd(t, id, patch) { this.mut((d) => { const r = (d[t] || []).find((z) => z.id === id); if (r) Object.assign(r, patch); }); },
@@ -189,7 +203,7 @@
       this.mut((d) => {
         d[t] = (d[t] || []).filter((z) => z.id !== id);
         const drop = (tb, f) => { d[tb] = d[tb].filter((z) => !f(z)); };
-        if (t === "members") { drop("member_work_hours", (z) => z.member_id === id); drop("member_unavailability", (z) => z.member_id === id); drop("member_work_overrides", (z) => z.member_id === id); drop("member_location_days", (z) => z.member_id === id); drop("routines", (z) => z.child_id === id); drop("critical_slots", (z) => z.child_id === id); drop("slot_assignees", (z) => z.member_id === id); }
+        if (t === "members") { drop("member_work_hours", (z) => z.member_id === id); drop("member_unavailability", (z) => z.member_id === id); drop("member_work_overrides", (z) => z.member_id === id); drop("member_location_days", (z) => z.member_id === id); drop("member_leaves", (z) => z.member_id === id); drop("routines", (z) => z.child_id === id); drop("critical_slots", (z) => z.child_id === id); drop("slot_assignees", (z) => z.member_id === id); }
         if (t === "support_people") { drop("support_availability", (z) => z.support_id === id); drop("slot_assignees", (z) => z.support_id === id); }
         if (t === "critical_slots") { drop("slot_assignees", (z) => z.slot_id === id); drop("slot_exceptions", (z) => z.slot_id === id); }
         if (t === "vehicles") d.critical_slots.forEach((z) => { if (z.vehicle_id === id) z.vehicle_id = null; });
@@ -313,6 +327,9 @@
     const w = stepWin(s); return (F.d.member_unavailability || []).find((u) => u.member_id === me && u.from_date === date && u.to_date === date && String(u.note || "").startsWith(STEP) && t5(u.from_time) === w[0] && t5(u.to_time) === w[1]) || null; };
   const workOf = (mid) => (F.d.member_work_hours || []).filter((w) => w.member_id === mid).sort((a, b) => String(a.starts).localeCompare(String(b.starts)));
   const availOf = (sid) => F.d.support_availability.filter((a) => a.support_id === sid);
+  /** Festivita' della famiglia e ferie/congedi (0032) nel formato del motore; tabelle assenti (null) = nessuna. */
+  const holidaysOf = (d) => (d.family_holidays || []).map((h) => ({ startsOn: String(h.starts_on).slice(0, 10), endsOn: String(h.ends_on).slice(0, 10), name: h.name || "" }));
+  const leavesOf = (d) => (d.member_leaves || []).map((l) => ({ memberId: l.member_id, startsOn: String(l.starts_on).slice(0, 10), endsOn: String(l.ends_on).slice(0, 10), kind: l.kind || "vacation", note: l.note || "" }));
   /** Una routine non crea da sola il turno: se non ne ha, un pulsante lo propone (copia figlio, giorni, luogo e ora). */
   /** Routine senza turno: compare comunque come turno provvisorio, senza nessuno assegnato (quindi scoperto, in rosso). */
   const isOut = (r) => /usc|fine|ritiro|out/i.test(r.title || "");
@@ -448,7 +465,9 @@
     /** Orari di lavoro e periodi «fuori» per la griglia della settimana (null se i dati non sono pronti). */
     availability() {
       const d = F.d; if (!d || F.st !== "ok") return null;
-      return { work: d.member_work_hours || [], away: d.member_unavailability || [], over: d.member_work_overrides || [], locDays: d.member_location_days || [], key: (typeof SUPA !== "undefined" && SUPA.people) || {} };
+      // off(memberId, date): festivita' (adulti) o ferie/congedo (0032) = niente fasce di lavoro quel giorno (stessa regola del motore)
+      const off = (mid, date) => !!(window.COVERAGE && COVERAGE.offWork) && COVERAGE.offWork({ holidays: holidaysOf(d), leaves: leavesOf(d) }, d.members.find((m) => m.id === mid), date);
+      return { work: d.member_work_hours || [], away: d.member_unavailability || [], over: d.member_work_overrides || [], locDays: d.member_location_days || [], off, key: (typeof SUPA !== "undefined" && SUPA.people) || {} };
     },
     /** Dati per il motore di copertura (coverage.js) senza gli eventi, o null se la famiglia non ha turni (la riga
      *  «Copertura» non compare). In Anteprima i dati sono quelli del dispositivo. `force` rilegge. */
@@ -461,14 +480,17 @@
         demo: F.demo, canSub: isAdult() && (F.demo || d.slot_substitutions !== null), subsOnline: F.demo || d.slot_substitutions !== null,
         canForce: isAdult() && (F.demo || d.slot_forcings !== null), stepOnline: isAdult() && (F.demo || d.member_unavailability !== null), forceOnline: F.demo || d.slot_forcings !== null,
         canSkip: isAdult() && (F.demo || (d.slot_skips != null)), me: d.me ? d.me.member_id : null,
+        careOnline: F.demo || !!d.care_actions, // azioni sul turno di custodia (0033)
         // «Chiedi aiuto» (0021): gli altri adulti con account a cui chiedere, e le richieste aperte
         helpOnline: F.demo || (d.help_requests !== null && d.slot_forcings !== null),
         helpAdults: d.members.filter((m) => m.role === "adult" && d.me && m.id !== d.me.member_id && (F.demo || m.user_id)).map((m) => ({ id: m.id, name: m.name })),
-        helpOpen: (d.help_requests || []).filter((r) => r.status === "open").map((r) => ({ id: r.id, slot_id: r.slot_id, on_date: r.on_date, requester_id: r.requester_id, recipient_id: r.recipient_id })),
+        // slot_id: il turno o, per la custodia (0033), il suo id sintetico (come Occurrence.slotId)
+        helpOpen: (d.help_requests || []).filter((r) => r.status === "open").map((r) => ({ id: r.id, slot_id: rowSlot(r), on_date: r.on_date, requester_id: r.requester_id, recipient_id: r.recipient_id })),
         input: {
           timezone: d.timezone || "Europe/Rome",
           members: d.members.map((m) => ({ id: m.id, name: m.name, role: m.role, workHours: (d.member_work_hours || []).filter((w) => w.member_id === m.id).map((w) => ({ weekParity: w.week_parity || null, parityFrom: w.parity_from || null, weekdays: w.weekdays, starts: hh(w.starts), ends: hh(w.ends), label: w.label || "" })) })),
           workOverrides: (d.member_work_overrides || []).map((o) => ({ memberId: o.member_id, date: o.on_date, starts: o.starts ? hh(o.starts) : null, ends: o.ends ? hh(o.ends) : null, note: o.note || "" })),
+          holidays: holidaysOf(d), leaves: leavesOf(d), // 0032: senza le tabelle (null) nessuna
           unavailability: (d.member_unavailability || []).map((u) => ({ memberId: u.member_id, from: u.from_date, to: u.to_date, fromTime: u.from_time ? hh(u.from_time) : null, toTime: u.to_time ? hh(u.to_time) : null, note: u.note || "" })),
           routines: d.routines.map((r) => ({ id: r.id, starts: hh(r.starts), ends: hh(r.ends) })),
           support: d.support_people.map((p) => ({ id: p.id, name: p.name, kind: p.kind, paid: p.paid != null ? !!p.paid : null, availability: availOf(p.id).map((a) => ({ weekdays: a.weekdays, starts: hh(a.starts), ends: hh(a.ends) })) })),
@@ -476,10 +498,11 @@
           slots: d.critical_slots.concat(draftSlots(d)).map((s) => ({ id: s.id, childId: s.child_id, kind: s.kind, activity: actOf(s).activity, direction: actOf(s).direction, activityName: actOf(s).name, label: s.label || "", weekdays: s.weekdays, at: hh(s.at), location: s.location || "",
             travelMinutes: +s.travel_minutes || 0, needsCar: !!s.needs_car || !!s.vehicle_id, vehicleId: s.vehicle_id || null, validFrom: s.valid_from || null, validTo: s.valid_to || null, routineId: s.routine_id || (String(s.id).startsWith("r:") ? String(s.id).slice(2) : null) })),
           assignees: d.slot_assignees.map((a) => ({ slotId: a.slot_id, position: a.position, memberId: a.member_id || null, supportId: a.support_id || null })),
-          exceptions: d.slot_exceptions.map((e) => ({ slotId: e.slot_id || null, startsOn: e.starts_on, endsOn: e.ends_on })),
-          overrides: (d.slot_substitutions || []).map((o) => ({ slotId: o.slot_id, date: o.on_date, memberId: o.member_id || null, supportId: o.support_id || null })),
-          forcings: (d.slot_forcings || []).filter((f) => !f.cancelled_at).map((f) => ({ slotId: f.slot_id, date: f.on_date, memberId: f.member_id, leavesAt: f.leaves_at ? hh(f.leaves_at) : null, note: f.note || "" })),
-          skips: (d.slot_skips || []).map((x) => ({ slotId: x.slot_id, date: x.on_date, memberId: x.member_id || null, supportId: x.support_id || null })),
+          // child_id (0031) arriva con la lettura di tutte le colonne; senza la colonna resta null = tutta la famiglia
+          exceptions: d.slot_exceptions.map((e) => ({ slotId: e.slot_id || null, childId: e.child_id || null, startsOn: e.starts_on, endsOn: e.ends_on, reason: e.reason || "other" })),
+          overrides: (d.slot_substitutions || []).map((o) => ({ slotId: rowSlot(o), date: o.on_date, memberId: o.member_id || null, supportId: o.support_id || null })),
+          forcings: (d.slot_forcings || []).filter((f) => !f.cancelled_at).map((f) => ({ slotId: rowSlot(f), date: f.on_date, memberId: f.member_id, leavesAt: f.leaves_at ? hh(f.leaves_at) : null, note: f.note || "" })),
+          skips: (d.slot_skips || []).map((x) => ({ slotId: rowSlot(x), date: x.on_date, memberId: x.member_id || null, supportId: x.support_id || null })),
         },
       };
     },
@@ -488,7 +511,7 @@
     /** «Rimuovi assegnatario» per un giorno (who = {type, id}; on = togli, false = rimetti nella catena). */
     async skip(slotId, date, who, on) { await api().setSkip(slotId, date, who, !!on); await F.reload(); document.dispatchEvent(new Event("fam-changed")); },
     /** Persona tolta da quel turno in quel giorno? */
-    skipped(slotId, date, who) { const col = who.type === "member" ? "member_id" : "support_id"; return !!(F.d && (F.d.slot_skips || []).some((x) => x.slot_id === slotId && x.on_date === date && x[col] === who.id)); },
+    skipped(slotId, date, who) { const col = who.type === "member" ? "member_id" : "support_id"; return !!(F.d && (F.d.slot_skips || []).some((x) => rowSlot(x) === slotId && x.on_date === date && x[col] === who.id)); },
     /** «Ci sono io» per un giorno (data = {leavesAt, note} oppure null per annullare). */
     async force(slotId, date, data) { await api().setForce(slotId, date, data); await F.reload(); },
     /** «Chiedi aiuto» su un turno scoperto (recipient = id dell'adulto). */
@@ -503,7 +526,7 @@
       if (on) {
         const s = F.d.critical_slots.find((z) => z.id === slotId); if (!s) return;
         const w = stepWin(s), kid = mem(s.child_id), name = `${slotKl0(s)}${kid ? " " + kid.name : ""} ${t5(s.at)}`;
-        if ((F.d.slot_forcings || []).some((f) => f.slot_id === slotId && f.on_date === date && f.member_id === me && !f.cancelled_at)) await api().setForce(slotId, date, null);
+        if ((F.d.slot_forcings || []).some((f) => rowSlot(f) === slotId && f.on_date === date && f.member_id === me && !f.cancelled_at)) await api().setForce(slotId, date, null);
         await api().ins("member_unavailability", { member_id: me, family_id: fam(), from_date: date, to_date: date, from_time: w[0], to_time: w[1], note: (STEP + name).slice(0, 120) });
       } else {
         const r = stepRow(slotId, date); if (r) await api().del("member_unavailability", r.id);
